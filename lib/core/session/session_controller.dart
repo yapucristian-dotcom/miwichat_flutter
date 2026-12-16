@@ -79,14 +79,14 @@ class SessionController extends ChangeNotifier {
     _heartbeat?.cancel();
     _heartbeat = null;
     final teniaToken = token;
+    if (teniaToken != null) {
+      await api.logout(token: teniaToken);
+    }
     token = null;
     refreshToken = null;
     usuario = null;
     await store.borrarToken();
     notifyListeners();
-    if (teniaToken != null) {
-      await api.logout();
-    }
   }
 
   void _iniciarHeartbeat() {

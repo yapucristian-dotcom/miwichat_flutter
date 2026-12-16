@@ -127,9 +127,14 @@ class ApiClient {
     });
   }
 
-  Future<void> logout() async {
+  Future<void> logout({String? token}) async {
     try {
-      await _dio.post('/logout');
+      await _dio.post(
+        '/logout',
+        options: token == null || token.isEmpty
+            ? null
+            : Options(headers: {'Authorization': 'Bearer $token'}),
+      );
     } catch (_) {}
   }
 
