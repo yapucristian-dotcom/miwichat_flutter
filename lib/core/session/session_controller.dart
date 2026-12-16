@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:miwichat_flutter/core/api/api_client.dart';
+import 'package:miwichat_flutter/core/api/api_exception.dart';
 import 'package:miwichat_flutter/core/models/models.dart';
 import 'package:miwichat_flutter/core/session/session_store.dart';
 
@@ -41,9 +42,11 @@ class SessionController extends ChangeNotifier {
       try {
         usuario = await api.usuario();
         _iniciarHeartbeat();
-      } catch (_) {
-        await cerrarSesion();
-      }
+      } on ApiException catch (error) {
+        if (error.codigo == 401 || error.codigo == 403) {
+          await cerrarSesion();
+        }
+      } catch (_) {}
     }
     listo = true;
     notifyListeners();
