@@ -19,19 +19,19 @@ class AppConfig {
 
   static bool get usaSignalR => !useReverb;
 
-  static bool get _isAndroidEmulator => Platform.isAndroid;
+  static bool get _esAndroid => Platform.isAndroid;
 
   static String get apiBaseUrl {
     if (_apiOverride.isNotEmpty) {
       return _apiOverride;
     }
     if (useDotnet) {
-      return _isAndroidEmulator ? 'http://10.0.2.2:8080/api' : 'http://127.0.0.1:8080/api';
+      return _esAndroid ? 'http://10.0.2.2:8080/api' : 'http://127.0.0.1:8080/api';
     }
     if (_useCloudflare) {
       return 'https://miwi-api.yaps.uk/api';
     }
-    if (_isAndroidEmulator) {
+    if (_esAndroid) {
       return 'http://10.0.2.2:8002/api';
     }
     return 'http://127.0.0.1:8002/api';
@@ -44,7 +44,7 @@ class AppConfig {
     if (_useCloudflare) {
       return 'miwi-reverb.yaps.uk';
     }
-    return _isAndroidEmulator ? '10.0.2.2' : '127.0.0.1';
+    return _esAndroid ? '10.0.2.2' : '127.0.0.1';
   }
 
   static int get reverbPort => int.fromEnvironment(
