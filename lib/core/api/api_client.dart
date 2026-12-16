@@ -33,7 +33,7 @@ class ApiClient {
           final yaReintento = error.requestOptions.extra['reintento'] == true;
           final esRefresh = error.requestOptions.path.contains('/auth/refresh');
           if (error.response?.statusCode != 401 || yaReintento || esRefresh) {
-            if (error.response?.statusCode == 401) {
+            if (error.response?.statusCode == 401 && esRefresh) {
               onUnauthorized?.call();
             }
             handler.next(error);
@@ -48,27 +48,24 @@ class ApiClient {
           }
 
           try {
-            final respuesta = await _dio.post(
-              '/auth/refresh',
-              data: {'refresh_token': refresh},
-              options: Options(extra: {'reintento': true}),
-            );
-            final data = _leer(respuesta.data);
-            final access = asString(data['token']);
-            final nuevo = asString(data['refresh_token']) ?? refresh;
-            if (access == null || access.isEmpty) {
+            final tokens = await _renovar(refresh);
+            if (tokens == null) {
               onUnauthorized?.call();
               handler.next(error);
               return;
             }
-            await onTokens?.call(access, nuevo);
+            await onTokens?.call(tokens.access, tokens.refresh);
             final opciones = error.requestOptions;
             opciones.extra['reintento'] = true;
-            opciones.headers['Authorization'] = 'Bearer $access';
+            opciones.headers['Authorization'] = 'Bearer ${tokens.access}';
             final reintento = await _dio.fetch(opciones);
             handler.resolve(reintento);
+          } on DioException catch (renovacion) {
+            if (renovacion.response?.statusCode == 401) {
+              onUnauthorized?.call();
+            }
+            handler.next(error);
           } catch (_) {
-            onUnauthorized?.call();
             handler.next(error);
           }
         },
@@ -82,6 +79,7 @@ class ApiClient {
   Future<void> Function(String access, String refresh)? onTokens;
   int? Function()? usuarioIdProvider;
   void Function()? onUnauthorized;
+  Future<({String access, String refresh})?>? _renovando;
 
   Future<Map<String, dynamic>> login({
     required String correo,
@@ -125,6 +123,36 @@ class ApiClient {
       'contrasena': contrasena,
       'contrasena_confirmation': contrasenaConfirmation,
     });
+  }
+
+  Future<({String access, String refresh})?> _renovar(String refresh) {
+    final enCurso = _renovando;
+    if (enCurso != null) {
+      return enCurso;
+    }
+    final futuro = _pedirRefresh(refresh);
+    _renovando = futuro;
+    futuro.whenComplete(() {
+      if (identical(_renovando, futuro)) {
+        _renovando = null;
+      }
+    });
+    return futuro;
+  }
+
+  Future<({String access, String refresh})?> _pedirRefresh(String refresh) async {
+    final respuesta = await _dio.post(
+      '/auth/refresh',
+      data: {'refresh_token': refresh},
+      options: Options(extra: {'reintento': true}),
+    );
+    final data = _leer(respuesta.data);
+    final access = asString(data['token']);
+    final nuevo = asString(data['refresh_token']) ?? refresh;
+    if (access == null || access.isEmpty) {
+      return null;
+    }
+    return (access: access, refresh: nuevo);
   }
 
   Future<void> logout({String? token}) async {
