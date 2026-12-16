@@ -148,9 +148,11 @@ packages:
   crazy_game:
     dependency: "direct main"
     description:
-      path: "../crazy_game"
-      relative: true
-    source: path
+      path: "."
+      ref: main
+      resolved-ref: ab5db77959ba5d30172c290aca434a992eca219d
+      url: "https://github.com/yapucristian-dotcom/crazy_game.git"
+    source: git
     version: "1.0.0+1"
   cross_file:
     dependency: transitive
