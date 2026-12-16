@@ -69,6 +69,7 @@ void main() {
         leidaAt: '2026-09-09T10:00:00Z',
       ),
     ];
+    avisos.pendientesServidor = 1;
     expect(avisos.noLeidas, 1);
 
     await avisos.marcarLeida(1);
@@ -82,6 +83,7 @@ void main() {
       NotificacionApp(id: 1, titulo: 'Nueva solicitud de amistad', tipo: 'solicitud_amistad'),
       NotificacionApp(id: 2, titulo: 'Invitación a sala', tipo: 'invitacion_sala'),
     ];
+    avisos.pendientesServidor = 2;
     expect(avisos.noLeidas, 2);
 
     await avisos.alAbrirBandeja();

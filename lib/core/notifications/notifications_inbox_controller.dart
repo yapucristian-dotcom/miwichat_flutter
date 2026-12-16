@@ -123,6 +123,9 @@ class NotificationsInboxController extends ChangeNotifier {
         ? aviso.copyWith(leidaAt: DateTime.now().toIso8601String())
         : aviso;
     items = [visto, ...items];
+    if (!bandejaAbierta && !aviso.leida) {
+      pendientesServidor++;
+    }
     notifyListeners();
     if (bandejaAbierta && !aviso.leida) {
       unawaited(_leerEnServidor(aviso.id));
@@ -133,6 +136,9 @@ class NotificationsInboxController extends ChangeNotifier {
     final index = items.indexWhere((item) => item.id == id);
     if (index < 0 || items[index].leida) {
       return;
+    }
+    if (!bandejaAbierta && pendientesServidor > 0) {
+      pendientesServidor--;
     }
     items = [
       for (var i = 0; i < items.length; i++)
