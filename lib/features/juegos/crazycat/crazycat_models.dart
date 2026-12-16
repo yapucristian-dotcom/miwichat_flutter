@@ -9,6 +9,13 @@ class ParticipanteCrazycat {
     this.fotoPerfilUrl,
     this.esAnfitrion = false,
     this.insignia = 'novato',
+    this.mobile = 'ovillotanque',
+    this.listo = false,
+    this.dano = 0,
+    this.disparos = 0,
+    this.aciertos = 0,
+    this.oro = 0,
+    this.xp = 0,
   });
 
   final int usuarioId;
@@ -18,6 +25,13 @@ class ParticipanteCrazycat {
   final String? fotoPerfilUrl;
   final bool esAnfitrion;
   final String insignia;
+  final String mobile;
+  final bool listo;
+  final int dano;
+  final int disparos;
+  final int aciertos;
+  final int oro;
+  final int xp;
 
   factory ParticipanteCrazycat.fromJson(Map<String, dynamic> json) {
     return ParticipanteCrazycat(
@@ -28,6 +42,13 @@ class ParticipanteCrazycat {
       fotoPerfilUrl: asString(json['foto_perfil_url']),
       esAnfitrion: asBool(json['es_anfitrion']) ?? false,
       insignia: asString(json['insignia']) ?? 'novato',
+      mobile: asString(json['mobile']) ?? 'ovillotanque',
+      listo: asBool(json['listo']) ?? false,
+      dano: asInt(json['dano']) ?? 0,
+      disparos: asInt(json['disparos']) ?? 0,
+      aciertos: asInt(json['aciertos']) ?? 0,
+      oro: asInt(json['oro']) ?? 0,
+      xp: asInt(json['xp']) ?? 0,
     );
   }
 }
@@ -45,6 +66,11 @@ class SalaCrazycat {
     this.soyAnfitrion = false,
     this.miSlot,
     this.miEquipo,
+    this.mapa = 'bahia_bigote',
+    this.segundosTurno = 50,
+    this.versionReglas = 1,
+    this.ssSiempre = false,
+    this.modo = '4v4',
   });
 
   final int id;
@@ -57,6 +83,18 @@ class SalaCrazycat {
   final bool soyAnfitrion;
   final int? miSlot;
   final int? miEquipo;
+  final String mapa;
+  final int segundosTurno;
+  final int versionReglas;
+  final bool ssSiempre;
+  final String modo;
+
+  int get cuposPorEquipo => switch (modo) {
+        '1v1' => 1,
+        '2v2' => 2,
+        '3v3' => 3,
+        _ => 4,
+      };
   final List<ParticipanteCrazycat> participantes;
 
   bool get esperando => estado == 'esperando';
@@ -94,6 +132,11 @@ class SalaCrazycat {
       soyAnfitrion: soyAnfitrion,
       miSlot: miSlot,
       miEquipo: miEquipo,
+      mapa: mapa,
+      segundosTurno: segundosTurno,
+      versionReglas: versionReglas,
+      ssSiempre: ssSiempre,
+      modo: modo,
       participantes: participantes,
     );
   }
@@ -127,6 +170,11 @@ class SalaCrazycat {
           : asBool(json['soy_anfitrion']) ?? false,
       miSlot: yoId != null ? mio?.slot : asInt(json['mi_slot']),
       miEquipo: yoId != null ? mio?.equipo : asInt(json['mi_equipo']),
+      mapa: asString(json['mapa']) ?? 'bahia_bigote',
+      segundosTurno: asInt(json['segundos_turno']) ?? 50,
+      versionReglas: asInt(json['version_reglas']) ?? 1,
+      ssSiempre: asBool(json['ss_siempre']) ?? false,
+      modo: asString(json['modo']) ?? '4v4',
       participantes: participantes,
     );
   }

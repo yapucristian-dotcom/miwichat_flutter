@@ -27,9 +27,7 @@ dependencies:
   firebase_core: ^4.14.0
   firebase_messaging: ^16.6.0
   crazy_game:
-    git:
-      url: https://github.com/yapucristian-dotcom/crazy_game.git
-      ref: main
+    path: ../crazy_game
 
 dev_dependencies:
   flutter_test:

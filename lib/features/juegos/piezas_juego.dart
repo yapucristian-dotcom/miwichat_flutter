@@ -165,12 +165,14 @@ class FilaJugadorSala extends StatelessWidget {
     required this.fotoUrl,
     required this.insignia,
     required this.esAnfitrion,
+    this.detalle,
   });
 
   final String nombre;
   final String? fotoUrl;
   final String insignia;
   final bool esAnfitrion;
+  final String? detalle;
 
   @override
   Widget build(BuildContext context) {
@@ -202,6 +204,13 @@ class FilaJugadorSala extends StatelessWidget {
                         style: Theme.of(
                           context,
                         ).textTheme.labelSmall?.copyWith(color: Aero.acento),
+                      ),
+                    if (detalle != null)
+                      Text(
+                        detalle!,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.labelSmall?.copyWith(color: Aero.secundaria),
                       ),
                   ],
                 ),

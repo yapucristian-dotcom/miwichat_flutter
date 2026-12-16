@@ -121,6 +121,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
           id: PlayerId.fromSlot(p.slot),
           team: p.equipo,
           name: p.nombreUsuario,
+          mobile: p.mobile,
         ),
     ];
     final slot = widget.sala.miSlot ??
@@ -131,11 +132,19 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
         asientos.first.id.slot;
     _miId = PlayerId.fromSlot(slot);
     _session = _soyAnfitrion
-        ? LocalGameSession(seats: asientos, onLocalInput: _encolarSiEsMia)
+        ? LocalGameSession(
+            seats: asientos,
+            onLocalInput: _encolarSiEsMia,
+            semilla: widget.sala.semilla,
+            mapa: widget.sala.mapa,
+            segundosTurno: widget.sala.segundosTurno,
+            ssSiempre: widget.sala.ssSiempre,
+          )
         : SnapshotGameSession(
             seats: asientos,
             localPlayerId: _miId,
             onLocalInput: _encolar,
+            ssSiempre: widget.sala.ssSiempre,
           );
     _escuchar();
     _ciclo();
@@ -434,6 +443,8 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       SetFirePower() => false,
       Say(:final playerId) => playerId == _miId,
       SayAudio() => false,
+      SelectShot(:final playerId) => playerId == _miId,
+      UseItem(:final playerId) => playerId == _miId,
       Tick() || StartMatch() => false,
     };
   }
@@ -656,9 +667,90 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     if (_cerrado || _volverTrasGanador != null) {
       return;
     }
-    _volverTrasGanador = Timer(const Duration(seconds: 2), () {
+    _volverTrasGanador = Timer(const Duration(seconds: 20), () {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
       _volverAlLobby();
     });
+    if (!mounted) {
+      return;
+    }
+    final estado = _session.state;
+    final gane = estado.winningTeam != null &&
+        estado.tryPlayerById(_miId)?.team == estado.winningTeam;
+    final titulo = estado.winningTeam == null
+        ? 'EMPATE'
+        : gane
+            ? '¡VICTORIA!'
+            : 'DERROTA';
+    final equipo = switch (estado.winningTeam) {
+      0 => 'Ganó el equipo naranja',
+      1 => 'Ganó el equipo azul',
+      _ => 'Nadie quedó en pie',
+    };
+    final ordenados = [...estado.players]
+      ..sort((a, b) => b.damageDealt.compareTo(a.damageDealt));
+    final mvp = ordenados.isEmpty ? null : ordenados.first;
+    final yo = estado.tryPlayerById(_miId);
+    final xp = (yo?.damageDealt ?? 0) ~/ 5;
+    final nivel = 1 + xp ~/ 100;
+    final mapa = switch (estado.mapId) {
+      'tejados_lima' => 'Tejados de Lima',
+      'bahia_bigote' => 'Bahía Bigote',
+      _ => 'Isla',
+    };
+    final segundos = estado.tick ~/ 60;
+    showDialog<void>(
+      context: context,
+      builder: (dialogo) {
+        return AlertDialog(
+          title: Text(titulo),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(equipo),
+                if (mvp != null) Text('MVP ${mvp.tag}'),
+                const SizedBox(height: 8),
+                const Text('JUGADOR    DAÑO    ACIERTOS    ORO    XP'),
+                for (final jugador in ordenados)
+                  Text(
+                    '${jugador.tag}    ${jugador.damageDealt.round()}    '
+                    '${jugador.shotsHit}/${jugador.shotsFired}    '
+                    '${jugador.damageDealt ~/ 10}    ${jugador.damageDealt ~/ 5}',
+                  ),
+                const SizedBox(height: 12),
+                const Text('TUS RECOMPENSAS'),
+                Text('Oro ${(yo?.damageDealt ?? 0) ~/ 10}   ·   XP $xp   ·   nivel $nivel'),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(value: (xp % 100) / 100),
+                const SizedBox(height: 8),
+                Text('$mapa  ·  ${estado.turnIndex} turnos  ·  $segundos s'),
+                const SizedBox(height: 8),
+                const Text('El servidor guarda estos números al cerrar la partida.'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogo).pop();
+                _volverAlLobby();
+              },
+              child: const Text('VOLVER A JUGAR'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogo).pop();
+                _volverAlLobby();
+              },
+              child: const Text('Salir a la sala'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _iniciarGrabacion() async {

@@ -501,6 +501,41 @@ class ApiClient {
     return _salaCrazycatDe(asMap(data['sala']));
   }
 
+  Future<SalaCrazycat> mobileSalaCrazycat(int id, String mobile) async {
+    final data = await _post('/juegos/crazycat/salas/$id/mobile', {
+      'mobile': mobile,
+    });
+    return _salaCrazycatDe(asMap(data['sala']));
+  }
+
+  Future<SalaCrazycat> escenarioSalaCrazycat(
+    int id, {
+    String? mapa,
+    int? segundosTurno,
+    bool? ssSiempre,
+    String? modo,
+  }) async {
+    final data = await _post('/juegos/crazycat/salas/$id/escenario', {
+      'mapa': ?mapa,
+      'segundos_turno': ?segundosTurno,
+      'ss_siempre': ?ssSiempre,
+      'modo': ?modo,
+    });
+    return _salaCrazycatDe(asMap(data['sala']));
+  }
+
+  Future<Map<String, dynamic>> chatSalaCrazycat(int id, String texto) async {
+    final data = await _post('/juegos/crazycat/salas/$id/chat', {'texto': texto});
+    return asMap(data['chat']);
+  }
+
+  Future<SalaCrazycat> listoSalaCrazycat(int id, {required bool listo}) async {
+    final data = await _post('/juegos/crazycat/salas/$id/listo', {
+      'listo': listo,
+    });
+    return _salaCrazycatDe(asMap(data['sala']));
+  }
+
   Future<SalaCrazycat> equipoSalaCrazycat(int id, int equipo) async {
     final data = await _post('/juegos/crazycat/salas/$id/equipo', {
       'equipo': equipo,
