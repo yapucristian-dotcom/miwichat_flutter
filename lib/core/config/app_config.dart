@@ -52,9 +52,7 @@ class AppConfig {
         defaultValue: _useCloudflare ? 443 : 8082,
       );
 
-  static String get reverbKey => _reverbKeyOverride.isNotEmpty
-      ? _reverbKeyOverride
-      : '7k2nq8x4m1p6w9z3b5c0';
+  static String get reverbKey => _reverbKeyOverride;
 
   static String get hubBaseUrl {
     final api = apiBaseUrl;
