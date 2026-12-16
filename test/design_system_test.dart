@@ -43,7 +43,7 @@ void main() {
   test('Inter y contraste de texto en las superficies principales', () {
     final tema = AppTheme.claro;
     expect(tema.textTheme.bodyLarge?.fontFamily, 'Inter');
-    expect(tema.navigationBarTheme.indicatorColor, Aero.durazno);
+    expect(tema.navigationBarTheme.indicatorColor, Aero.naranjaRico);
     for (final fondo in [
       Aero.naranja,
       Aero.naranjaRico,
@@ -240,7 +240,7 @@ void main() {
     await tester.pumpAndSettle();
     for (final (enlace, destino) in [
       ('Olvidé mi contraseña', 'Enviar código'),
-      ('Crear cuenta', 'Registrarme'),
+      ('Regístrate', 'Registrarme'),
     ]) {
       await tester.ensureVisible(find.text(enlace));
       await tester.pumpAndSettle();
