@@ -169,6 +169,7 @@ class _DibujoPartidaPageState extends State<DibujoPartidaPage> {
     }
     await _reverb.escucharPrivado(
       token: token,
+      tokenActual: () async => sesion.token ?? token,
       canal: 'private-dibujo.${widget.sala.id}',
       eventos: {
         'dibujo.estado': (data) {

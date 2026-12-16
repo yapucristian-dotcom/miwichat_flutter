@@ -98,6 +98,7 @@ class _VerdadLobbyPageState extends State<VerdadLobbyPage> {
     if (token == null) return;
     await _reverb.escucharPrivado(
       token: token,
+      tokenActual: () async => sesion.token ?? token,
       canal: 'private-verdad.${widget.salaId}',
       eventos: {
         'verdad.sala': (data) {

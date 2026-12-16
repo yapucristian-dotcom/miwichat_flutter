@@ -25,6 +25,7 @@ class ReverbService {
 
   Future<void> escucharConversacion({
     required String token,
+    Future<String> Function()? tokenActual,
     required int conversacionId,
     required void Function(Mensaje mensaje) onMensaje,
     required void Function(int mensajeId, int? lectorId) onLeido,
@@ -32,6 +33,7 @@ class ReverbService {
     if (AppConfig.usaSignalR) {
       await _dotnet.escucharChat(
         token: token,
+        tokenActual: tokenActual,
         conversacionId: conversacionId,
         onMensaje: onMensaje,
         onLeido: onLeido,
@@ -79,6 +81,7 @@ class ReverbService {
 
   Future<void> escucharUsuario({
     required String token,
+    Future<String> Function()? tokenActual,
     required int usuarioId,
     required void Function(Mensaje mensaje, String titulo) onMensaje,
     void Function(NotificacionApp notificacion)? onNotificacion,
@@ -86,6 +89,7 @@ class ReverbService {
     if (AppConfig.usaSignalR) {
       await _dotnet.escucharUsuario(
         token: token,
+        tokenActual: tokenActual,
         onMensaje: onMensaje,
         onNotificacion: onNotificacion,
       );
@@ -172,11 +176,17 @@ class ReverbService {
 
   Future<void> escucharPrivado({
     required String token,
+    Future<String> Function()? tokenActual,
     required String canal,
     required Map<String, void Function(Map<String, dynamic> data)> eventos,
   }) async {
     if (AppConfig.usaSignalR) {
-      await _dotnet.escucharCanal(token: token, canal: canal, eventos: eventos);
+      await _dotnet.escucharCanal(
+        token: token,
+        tokenActual: tokenActual,
+        canal: canal,
+        eventos: eventos,
+      );
       return;
     }
     await cerrar();

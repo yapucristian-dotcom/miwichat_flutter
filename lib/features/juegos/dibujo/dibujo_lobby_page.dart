@@ -118,6 +118,7 @@ class _DibujoLobbyPageState extends State<DibujoLobbyPage> {
     }
     await _reverb.escucharPrivado(
       token: token,
+      tokenActual: () async => sesion.token ?? token,
       canal: 'private-dibujo.${widget.salaId}',
       eventos: {
         'dibujo.sala': (data) {

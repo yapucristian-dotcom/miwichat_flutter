@@ -116,6 +116,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
     }
     await _reverb.escucharPrivado(
       token: token,
+      tokenActual: () async => sesion.token ?? token,
       canal: 'private-crazycat.${widget.salaId}',
       eventos: {
         'crazycat.sala': (data) {

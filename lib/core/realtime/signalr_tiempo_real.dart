@@ -14,11 +14,12 @@ class SignalRTiempoReal {
 
   Future<void> escucharChat({
     required String token,
+    Future<String> Function()? tokenActual,
     required int conversacionId,
     required void Function(Mensaje mensaje) onMensaje,
     required void Function(int mensajeId, int? lectorId) onLeido,
   }) async {
-    await _abrir('${AppConfig.hubBaseUrl}/hubs/chat', token, (hub) async {
+    await _abrir('${AppConfig.hubBaseUrl}/hubs/chat', tokenActual ?? () async => token, (hub) async {
       hub.on('mensaje.enviado', (args) {
         final crudo = _mapa(args)['mensaje'];
         if (crudo is Map) onMensaje(Mensaje.fromJson(asMap(crudo)));
@@ -34,10 +35,11 @@ class SignalRTiempoReal {
 
   Future<void> escucharUsuario({
     required String token,
+    Future<String> Function()? tokenActual,
     required void Function(Mensaje mensaje, String titulo) onMensaje,
     void Function(NotificacionApp notificacion)? onNotificacion,
   }) async {
-    await _abrir('${AppConfig.hubBaseUrl}/hubs/chat', token, (hub) async {
+    await _abrir('${AppConfig.hubBaseUrl}/hubs/chat', tokenActual ?? () async => token, (hub) async {
       hub.on('mensaje.enviado', (args) {
         final crudo = _mapa(args)['mensaje'];
         if (crudo is! Map) return;
@@ -57,10 +59,11 @@ class SignalRTiempoReal {
 
   Future<void> escucharCanal({
     required String token,
+    Future<String> Function()? tokenActual,
     required String canal,
     required Map<String, void Function(Map<String, dynamic> data)> eventos,
   }) async {
-    await _abrir('${AppConfig.hubBaseUrl}/hubs/juegos', token, (hub) async {
+    await _abrir('${AppConfig.hubBaseUrl}/hubs/juegos', tokenActual ?? () async => token, (hub) async {
       for (final entrada in eventos.entries) {
         hub.on(entrada.key, (args) => entrada.value(_mapa(args)));
       }
@@ -88,7 +91,7 @@ class SignalRTiempoReal {
 
   Future<void> _abrir(
     String url,
-    String token,
+    Future<String> Function() tokenActual,
     Future<void> Function(HubConnection hub) preparar,
   ) async {
     await cerrar();
@@ -96,7 +99,7 @@ class SignalRTiempoReal {
         .withUrl(
           url,
           options: HttpConnectionOptions(
-            accessTokenFactory: () async => token,
+            accessTokenFactory: tokenActual,
           ),
         )
         .withAutomaticReconnect(retryDelays: _esperas)

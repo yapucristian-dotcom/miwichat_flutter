@@ -591,6 +591,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     }
     await _reverb.escucharPrivado(
       token: token,
+      tokenActual: () async => sesion.token ?? token,
       canal: 'private-crazycat.${widget.sala.id}',
       eventos: {
         // Estas dos van de cliente a cliente, sin pasar por Laravel: son las

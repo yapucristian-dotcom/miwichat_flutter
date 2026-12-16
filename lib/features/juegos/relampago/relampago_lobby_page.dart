@@ -124,6 +124,7 @@ class _RelampagoLobbyPageState extends State<RelampagoLobbyPage> {
     }
     await _reverb.escucharPrivado(
       token: token,
+      tokenActual: () async => sesion.token ?? token,
       canal: 'private-relampago.${widget.salaId}',
       eventos: {
         'relampago.sala': (data) {

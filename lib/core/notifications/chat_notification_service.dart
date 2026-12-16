@@ -155,6 +155,7 @@ class ChatNotificationService with WidgetsBindingObserver {
   Future<void> _escucharUsuario(String token, int usuarioId) async {
     await _reverb.escucharUsuario(
       token: token,
+      tokenActual: () async => _sesion?.token ?? token,
       usuarioId: usuarioId,
       onMensaje: (mensaje, titulo) {
         _inbox?.aplicarMensaje(mensaje, tituloAutor: titulo);

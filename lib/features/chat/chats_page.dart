@@ -321,6 +321,7 @@ class _ChatPageState extends State<ChatPage> {
       if (token != null) {
         await _reverb.escucharConversacion(
           token: token,
+          tokenActual: () async => _sesion.token ?? token,
           conversacionId: widget.conversacionId,
           onMensaje: _onMensaje,
           onLeido: _onLeido,
