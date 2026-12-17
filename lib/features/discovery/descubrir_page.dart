@@ -413,22 +413,39 @@ class _DescubrirPageState extends State<DescubrirPage> {
     }
     return RefreshIndicator(
       onRefresh: _buscar,
-      child: ListView.separated(
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          Espacio.base,
-          Espacio.xs,
-          Espacio.base,
-          Espacio.base,
-        ),
-        itemCount: _usuarios.length + 1,
-        separatorBuilder: (context, index) => const SizedBox(height: Espacio.md),
-        itemBuilder: (context, index) {
-          if (index == _usuarios.length) {
-            return _bannerAleatorio();
-          }
-          return _TarjetaPersona(usuario: _usuarios[index]);
-        },
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              Espacio.base,
+              Espacio.xs,
+              Espacio.base,
+              Espacio.sm,
+            ),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 0.72,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => _TarjetaPersona(usuario: _usuarios[index]),
+                childCount: _usuarios.length,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              Espacio.base,
+              0,
+              Espacio.base,
+              Espacio.base,
+            ),
+            sliver: SliverToBoxAdapter(child: _bannerAleatorio()),
+          ),
+        ],
       ),
     );
   }
@@ -458,116 +475,155 @@ class _TarjetaPersona extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lugar = usuario.perfil.ciudad?.nombre ?? usuario.perfil.pais?.nombre;
-    final edad = usuario.perfil.edad;
-    final titulo = edad == null ? usuario.nombreVisible : '${usuario.nombreVisible}, $edad';
+    final bio = usuario.perfil.biografia?.trim();
+    final detalle = (bio != null && bio.isNotEmpty) ? bio : lugar;
+    final distancia = _distancia(usuario.distanciaMetros);
     final foto = usuario.fotoUrl;
     return ClipRRect(
-      borderRadius: Aero.bordes,
+      borderRadius: BorderRadius.circular(18),
       child: Material(
         color: Aero.blanco,
         child: InkWell(
           onTap: () => context.push('/usuario/${usuario.id}'),
-          child: SizedBox(
-            height: 105,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (foto != null)
-                  Image.network(
-                    foto,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stack) => const ColoredBox(
-                      color: Aero.durazno,
-                      child: Icon(IconosMiwi.fotoNoDisponible, size: 48),
-                    ),
-                  )
-                else
-                  ColoredBox(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (foto != null)
+                Image.network(
+                  foto,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => const ColoredBox(
                     color: Aero.durazno,
-                    child: Center(child: UserAvatar(usuario: usuario, radio: 16)),
+                    child: Icon(IconosMiwi.fotoNoDisponible, size: 36),
                   ),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x00000000), Color(0xCC302923)],
+                )
+              else
+                const ColoredBox(
+                  color: Aero.durazno,
+                  child: Icon(IconosMiwi.fotoNoDisponible, size: 36),
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x66000000),
+                      Color(0x00000000),
+                      Color(0xE6302923),
+                    ],
+                    stops: [0, 0.45, 1],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 8,
+                right: 8,
+                top: 8,
+                child: Row(
+                  children: [
+                    if (distancia != null)
+                      _Capsula(
+                        icono: Icons.location_on_rounded,
+                        texto: distancia,
+                      ),
+                    const Spacer(),
+                    if (usuario.online == true)
+                      const _Capsula(
+                        icono: Icons.circle,
+                        texto: 'En línea',
+                        colorIcono: Aero.conectado,
+                      ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      usuario.nombreVisible,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Aero.blanco,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
                     ),
-                  ),
-                ),
-                Positioned(
-                  left: Espacio.base,
-                  top: Espacio.base,
-                  child: usuario.online == true
-                      ? const _Pastilla('En línea', Aero.visto)
-                      : const SizedBox.shrink(),
-                ),
-                Positioned(
-                  left: Espacio.base,
-                  right: Espacio.base,
-                  bottom: Espacio.base,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                    if (detalle != null)
                       Text(
-                        titulo,
+                        detalle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          color: Aero.blanco,
-                          fontWeight: FontWeight.w800,
+                        style: const TextStyle(
+                          color: Color(0xF2FFFFFF),
+                          fontSize: 12,
                         ),
                       ),
-                      if (lugar != null)
-                        Row(
-                          children: [
-                            const Icon(Icons.location_on_outlined, color: Aero.blanco, size: 16),
-                            const SizedBox(width: Espacio.xs),
-                            Expanded(
-                              child: Text(
-                                lugar,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Aero.blanco,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+
+  String? _distancia(int? metros) {
+    if (metros == null || metros < 0) {
+      return null;
+    }
+    if (metros < 1000) {
+      return '$metros m';
+    }
+    final km = metros / 1000;
+    if (km >= 10) {
+      return '${km.round()} km';
+    }
+    return '${km.toStringAsFixed(1)} km';
+  }
 }
 
-class _Pastilla extends StatelessWidget {
-  const _Pastilla(this.texto, this.color);
+class _Capsula extends StatelessWidget {
+  const _Capsula({
+    required this.icono,
+    required this.texto,
+    this.colorIcono = Aero.tinta,
+  });
 
+  final IconData icono;
   final String texto;
-  final Color color;
+  final Color colorIcono;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: Espacio.sm, vertical: Espacio.xs),
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: Aero.blanco,
-        borderRadius: BorderRadius.circular(999),
+        color: const Color(0xE6FFFFFF),
+        borderRadius: BorderRadius.circular(99),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.circle, size: 8, color: color),
-          const SizedBox(width: Espacio.xs),
-          Text(texto, style: Theme.of(context).textTheme.labelMedium),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icono, size: 11, color: colorIcono),
+            const SizedBox(width: 3),
+            Text(
+              texto,
+              style: const TextStyle(
+                color: Aero.tinta,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:miwichat_flutter/core/api/api_exception.dart';
 import 'package:miwichat_flutter/core/models/models.dart';
@@ -11,6 +12,7 @@ import 'package:miwichat_flutter/core/session/session_controller.dart';
 import 'package:miwichat_flutter/core/theme/aero.dart';
 import 'package:miwichat_flutter/core/widgets/aero_fondo.dart';
 import 'package:miwichat_flutter/core/widgets/app_states.dart';
+import 'package:miwichat_flutter/core/widgets/user_avatar.dart';
 import 'package:miwichat_flutter/features/juegos/verdad/verdad_models.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -47,6 +49,7 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
     super.initState();
     _cargar();
     _escuchar();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recuperarMedio());
     _sondeo = Timer.periodic(const Duration(seconds: 3), (_) => _cargar(silencioso: true));
     _reloj = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
@@ -148,14 +151,46 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
     }
   }
 
+  /// La foto de la cámara llega enorme. Sin este tope, el teléfono la
+  /// comprime varios segundos y en algunos se queda sin memoria y cierra la app.
+  static const _ladoFoto = 1280.0;
+
   Future<void> _foto(ImageSource origen) async {
     try {
-      final archivo = await _picker.pickImage(source: origen, imageQuality: 85);
-      if (archivo == null) return;
+      final archivo = await _picker.pickImage(
+        source: origen,
+        maxWidth: _ladoFoto,
+        maxHeight: _ladoFoto,
+        imageQuality: 72,
+        requestFullMetadata: false,
+      );
+      if (archivo == null || !mounted) return;
       await _enviarArchivo(archivo.path, nombre: archivo.name);
+    } on PlatformException catch (error) {
+      if (error.code == 'camera_access_denied' || error.code == 'photo_access_denied') {
+        _aviso('Activa el permiso de cámara o fotos para poder responder el reto.');
+        return;
+      }
+      _aviso('No se pudo tomar la foto.');
     } catch (_) {
       _aviso('No se pudo tomar la foto.');
     }
+  }
+
+  /// En Android la cámara puede cerrar esta pantalla por falta de memoria.
+  /// La foto queda guardada y hay que volver a enviarla al reabrir la partida.
+  Future<void> _recuperarMedio() async {
+    if (!Platform.isAndroid || !mounted) return;
+    try {
+      final perdido = await _picker.retrieveLostData();
+      if (!mounted || perdido.isEmpty) return;
+      final archivo = perdido.file;
+      if (archivo == null) {
+        _aviso('No se pudo recuperar la foto. Tómala otra vez.');
+        return;
+      }
+      await _enviarArchivo(archivo.path, nombre: archivo.name);
+    } catch (_) {}
   }
 
   Future<void> _video(ImageSource origen) async {
@@ -286,15 +321,28 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         resizeToAvoidBottomInset: true,
-        appBar: AppBar(
-          title: Text(partida == null ? 'Verdad o reto' : 'Vuelta ${partida.vuelta} de ${partida.rondas}'),
-          actions: [TextButton(onPressed: _salir, child: const Text('Salir'))],
+        body: Column(
+          children: [
+            SafeArea(
+              bottom: false,
+              child: _cabecera(
+                partida == null
+                    ? 'Verdad o reto'
+                    : 'Vuelta ${partida.vuelta} de ${partida.rondas}',
+                pastilla: partida?.esFin == true,
+                vuelta: partida?.vuelta ?? 0,
+                rondas: partida?.rondas ?? 0,
+              ),
+            ),
+            Expanded(
+              child: partida == null
+                  ? (_error == null
+                        ? const EstadoCarga(mensaje: 'Cargando la partida...')
+                        : EstadoError(mensaje: _error!, onReintentar: _cargar))
+                  : _cuerpo(partida, yo),
+            ),
+          ],
         ),
-        body: partida == null
-            ? (_error == null
-                  ? const EstadoCarga(mensaje: 'Cargando la partida...')
-                  : EstadoError(mensaje: _error!, onReintentar: _cargar))
-            : _cuerpo(partida, yo),
       ),
     );
   }
@@ -303,6 +351,92 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
     if (yo == null || yo == 0) return false;
     if (partida.turnoUsuarioId == yo) return true;
     return partida.fase == 'responder' && partida.carta?.usuarioId == yo;
+  }
+
+  Widget _cabecera(
+    String titulo, {
+    bool pastilla = false,
+    int vuelta = 0,
+    int rondas = 0,
+  }) {
+    final puntos = rondas.clamp(0, 8);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: _salir,
+            icon: const Icon(Icons.arrow_back_rounded, color: Aero.tinta),
+          ),
+          Expanded(
+            child: pastilla
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: Aero.sombraSuave,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          child: Text(
+                            titulo,
+                            style: const TextStyle(
+                              color: Aero.tinta,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (puntos > 0) ...[
+                        const SizedBox(height: 5),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < puntos; i++)
+                              Container(
+                                width: 7,
+                                height: 7,
+                                margin: const EdgeInsets.symmetric(horizontal: 2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: i < vuelta
+                                      ? const Color(0xFFF58B56)
+                                      : const Color(0xFFFFD7C2),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  )
+                : Text(
+                    titulo,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Aero.tinta,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 17,
+                    ),
+                  ),
+          ),
+          TextButton(
+            onPressed: _salir,
+            child: const Text(
+              'Salir',
+              style: TextStyle(
+                color: Color(0xFFF58B56),
+                fontWeight: FontWeight.w800,
+                fontSize: 16,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _cuerpo(PartidaVerdad partida, int? yo) {
@@ -318,64 +452,57 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             children: [
+              if (carta == null) ...[
+                _turno(partida, mio, queda),
+                const SizedBox(height: Espacio.md),
+              ],
+              if (partida.fase == 'elegir' && mio)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: _opcionVerdad()),
+                    const SizedBox(width: 12),
+                    Expanded(child: _opcionReto()),
+                  ],
+                )
+              else if (partida.fase == 'elegir')
+                const Cristal(
+                  child: Text(
+                    'Está eligiendo verdad o reto.',
+                    style: TextStyle(color: Aero.secundaria),
+                  ),
+                ),
+              if (carta != null) _carta(partida, mio, mostrarTexto: !responderTexto && !responderArchivo),
+              const SizedBox(height: Espacio.md),
               Cristal(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      partida.sala.participantes
-                          .map((item) => item.nombreUsuario)
-                          .join(' · '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Aero.secundaria,
-                      ),
+                    const Row(
+                      children: [
+                        Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Aero.tinta),
+                        SizedBox(width: 6),
+                        Text(
+                          'Respuestas',
+                          style: TextStyle(
+                            color: Aero.tinta,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: Espacio.sm),
-                    Text(
-                      mio
-                          ? 'Es tu turno'
-                          : 'Turno de ${partida.turnoNombre ?? 'otro jugador'}',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    if (queda != null)
-                      Text(
-                        queda > 0 ? 'Quedan $queda s' : 'Tiempo agotado',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.labelLarge?.copyWith(color: Aero.acento),
+                    if (partida.respuestas.isEmpty) ...[
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Todavía no hay respuestas.',
+                        style: TextStyle(color: Aero.secundaria, fontSize: 13),
                       ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: Espacio.md),
-              if (partida.fase == 'elegir' && mio) ...[
-                Row(
-                  children: [
-                    Expanded(child: _cartaBoton('VERDAD', () => _elegir('verdad'))),
-                    const SizedBox(width: Espacio.md),
-                    Expanded(child: _cartaBoton('RETO', () => _elegir('reto'))),
-                  ],
-                ),
-              ] else if (partida.fase == 'elegir')
-                Text(
-                  'Está eligiendo verdad o reto.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
-                ),
-              if (carta != null) _carta(partida, mio, mostrarTexto: !responderTexto && !responderArchivo),
-              const SizedBox(height: Espacio.lg),
-              Text('Respuestas', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: Espacio.sm),
-              if (partida.respuestas.isEmpty)
-                Text(
-                  'Todavía no hay respuestas.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
-                ),
+              if (partida.respuestas.isNotEmpty) const SizedBox(height: Espacio.sm),
               for (final item in partida.respuestas.reversed) ...[
                 _respuesta(item),
                 const SizedBox(height: Espacio.sm),
@@ -389,66 +516,203 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
   }
 
   Widget _barraTexto() {
-    return Material(
-      color: Aero.cristal,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Espacio.md,
-            Espacio.sm,
-            Espacio.md,
-            Espacio.sm,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _texto,
-                maxLength: 300,
-                textInputAction: TextInputAction.send,
-                decoration: const InputDecoration(hintText: 'Escribe tu respuesta'),
-                onSubmitted: (_) => _enviarTexto(),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _texto,
+              maxLength: 300,
+              textInputAction: TextInputAction.send,
+              decoration: const InputDecoration(
+                hintText: 'Escribe tu respuesta',
+                filled: true,
+                fillColor: Color(0xFFFFF7F2),
               ),
-              const SizedBox(height: Espacio.sm),
-              FilledButton(onPressed: _ocupado ? null : _enviarTexto, child: const Text('ENVIAR')),
-            ],
-          ),
+              onSubmitted: (_) => _enviarTexto(),
+            ),
+            _botonNaranja(
+              texto: 'ENVIAR',
+              onPressed: _ocupado ? null : _enviarTexto,
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _barraArchivo(CartaVerdad carta) {
-    return Material(
-      color: Aero.cristal,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Espacio.md,
-            Espacio.sm,
-            Espacio.md,
-            Espacio.sm,
-          ),
-          child: _controles(carta),
-        ),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: _controles(carta),
       ),
     );
   }
 
-  Widget _cartaBoton(String titulo, VoidCallback alPulsar) {
+  Widget _turno(PartidaVerdad partida, bool mio, int? queda) {
+    final nombres = partida.sala.participantes.map((item) => item.nombreUsuario).join(' · ');
+    ParticipanteVerdad? quien;
+    for (final persona in partida.sala.participantes) {
+      if (persona.usuarioId == partida.turnoUsuarioId) {
+        quien = persona;
+      }
+    }
+    final segundos = queda == null ? 90 : queda.clamp(0, 90);
+    final progreso = segundos / 90;
     return Cristal(
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        onTap: _ocupado ? null : alPulsar,
-        child: SizedBox(
-          height: 120,
-          child: Center(
-            child: Text(
-              titulo,
-              style: Theme.of(context).textTheme.headlineSmall,
+      child: Row(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              UserAvatar(
+                url: quien?.fotoPerfilUrl,
+                nombre: quien?.nombreUsuario ?? partida.turnoNombre,
+                radio: 26,
+              ),
+              if (mio)
+                const Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xFF22A06B),
+                      shape: BoxShape.circle,
+                      border: Border.fromBorderSide(BorderSide(color: Colors.white, width: 2)),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(Icons.check_rounded, color: Colors.white, size: 12),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nombres,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Aero.secundaria, fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  mio ? 'Es tu turno' : 'Turno de ${partida.turnoNombre ?? 'otro jugador'}',
+                  style: const TextStyle(
+                    color: Aero.tinta,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.schedule_rounded, size: 15, color: Color(0xFFF58B56)),
+                    const SizedBox(width: 4),
+                    Text(
+                      queda == null
+                          ? 'Quedan 90 s'
+                          : queda > 0
+                              ? 'Quedan $queda s'
+                              : 'Tiempo agotado',
+                      style: const TextStyle(
+                        color: Color(0xFFF58B56),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 52,
+            height: 52,
+            child: CircularProgressIndicator(
+              value: progreso,
+              strokeWidth: 5,
+              strokeCap: StrokeCap.round,
+              backgroundColor: const Color(0xFFFFE6D6),
+              color: const Color(0xFFF58B56),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _opcionVerdad() {
+    return _opcion(
+      titulo: 'VERDAD',
+      icono: const _Medalla(
+        fondo: Color(0xFFE7F8EE),
+        icono: Icons.check_rounded,
+        color: Color(0xFF22A06B),
+      ),
+      ilustracion: const _CaraVerdad(),
+      alPulsar: () => _elegir('verdad'),
+    );
+  }
+
+  Widget _opcionReto() {
+    return _opcion(
+      titulo: 'RETO',
+      icono: const _Medalla(
+        fondo: Color(0xFFFFF0EA),
+        icono: Icons.flag_rounded,
+        color: Color(0xFFF07167),
+      ),
+      ilustracion: const Text('🔥', style: TextStyle(fontSize: 42)),
+      alPulsar: () => _elegir('reto'),
+    );
+  }
+
+  Widget _opcion({
+    required String titulo,
+    required Widget icono,
+    required Widget ilustracion,
+    required VoidCallback alPulsar,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: Aero.sombraSuave,
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: _ocupado ? null : alPulsar,
+          borderRadius: BorderRadius.circular(22),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
+            child: Column(
+              children: [
+                icono,
+                const SizedBox(height: 10),
+                Text(
+                  titulo,
+                  style: const TextStyle(
+                    color: Aero.tinta,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ilustracion,
+              ],
             ),
           ),
         ),
@@ -458,42 +722,76 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
 
   Widget _carta(PartidaVerdad partida, bool mio, {required bool mostrarTexto}) {
     final carta = partida.carta!;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Cristal(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              carta.esReto ? 'RETO' : 'VERDAD',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(color: Aero.acento),
-            ),
-            const SizedBox(height: Espacio.sm),
-            Text(
-              carta.textoCarta ?? '',
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            if (mio && mostrarTexto) ...[
-              const SizedBox(height: Espacio.md),
-              _controles(carta),
-            ],
-            if (mio && !mostrarTexto && !carta.esFoto && !carta.esVideo && !carta.esAudio)
-              Padding(
-                padding: const EdgeInsets.only(top: Espacio.sm),
-                child: Text(
-                  'Escribe la respuesta en el campo de abajo.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: Aero.secundaria),
+    final restantes = partida.pasesMaximos - partida.pasesUsados;
+    return Cristal(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (carta.esReto)
+                const _Diana()
+              else
+                const _Medalla(
+                  fondo: Color(0xFFE7F8EE),
+                  icono: Icons.check_rounded,
+                  color: Color(0xFF22A06B),
+                ),
+              const SizedBox(width: 8),
+              Text(
+                carta.esReto ? 'RETO' : 'VERDAD',
+                style: const TextStyle(
+                  color: Aero.tinta,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 18,
                 ),
               ),
-            if (carta.esReto && mio && partida.pasesUsados < partida.pasesMaximos)
-              TextButton(onPressed: _rechazar, child: Text('Rechazar reto (${partida.pasesMaximos - partida.pasesUsados} restantes)')),
-            TextButton(onPressed: () => _reportar(carta.id), child: const Text('Reportar')),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            carta.textoCarta ?? '',
+            style: const TextStyle(color: Aero.tinta, fontSize: 15, height: 1.35),
+          ),
+          if (mio && mostrarTexto) ...[
+            const SizedBox(height: 12),
+            _controles(carta),
           ],
-        ),
+          if (carta.esReto && mio && restantes > 0) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                onPressed: _rechazar,
+                style: TextButton.styleFrom(
+                  backgroundColor: const Color(0xFFFFF1E6),
+                  foregroundColor: const Color(0xFFF58B56),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: const StadiumBorder(),
+                ),
+                icon: const Icon(Icons.videocam_rounded, size: 18),
+                label: Text(
+                  'Rechazar reto ($restantes restantes)',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _reportar(carta.id),
+              icon: const Icon(Icons.bookmark_border_rounded, color: Color(0xFFF58B56), size: 18),
+              label: const Text(
+                'Reportar',
+                style: TextStyle(
+                  color: Color(0xFFF58B56),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -504,9 +802,17 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilledButton(onPressed: _ocupado ? null : () => _foto(ImageSource.camera), child: const Text('Cámara')),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: _ocupado ? null : () => _foto(ImageSource.gallery), child: const Text('Galería')),
+          const _AvisoMedio(icono: Icons.photo_camera_outlined, texto: 'Toma o elige una foto'),
+          const SizedBox(height: 10),
+          _botonNaranja(
+            texto: 'Cámara',
+            icono: Icons.photo_camera_outlined,
+            onPressed: _ocupado ? null : () => _foto(ImageSource.camera),
+          ),
+          TextButton(
+            onPressed: _ocupado ? null : () => _foto(ImageSource.gallery),
+            child: const Text('Galería'),
+          ),
         ],
       );
     }
@@ -515,9 +821,17 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilledButton(onPressed: _ocupado ? null : () => _video(ImageSource.camera), child: const Text('Grabar video (15 s)')),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: _ocupado ? null : () => _video(ImageSource.gallery), child: const Text('Elegir video')),
+          const _AvisoMedio(icono: Icons.videocam_outlined, texto: 'Video de hasta 15 segundos'),
+          const SizedBox(height: 10),
+          _botonNaranja(
+            texto: 'Grabar',
+            icono: Icons.videocam_rounded,
+            onPressed: _ocupado ? null : () => _video(ImageSource.camera),
+          ),
+          TextButton(
+            onPressed: _ocupado ? null : () => _video(ImageSource.gallery),
+            child: const Text('Elegir video'),
+          ),
         ],
       );
     }
@@ -527,22 +841,77 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(_grabando ? 'Grabando $reloj' : 'Audio de hasta 20 segundos'),
-          const SizedBox(height: 8),
+          _AvisoMedio(
+            icono: Icons.mic_none_rounded,
+            texto: _grabando ? 'Grabando $reloj' : 'Audio de hasta 20 segundos',
+          ),
+          const SizedBox(height: 10),
           if (_grabando)
             Row(
               children: [
-                Expanded(child: OutlinedButton(onPressed: _cancelarGrabacion, child: const Text('Cancelar'))),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _cancelarGrabacion,
+                    child: const Text('Cancelar'),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                Expanded(child: FilledButton(onPressed: _detenerAudio, child: const Text('ENVIAR'))),
+                Expanded(
+                  child: _botonNaranja(texto: 'ENVIAR', onPressed: _detenerAudio),
+                ),
               ],
             )
           else
-            FilledButton(onPressed: _ocupado ? null : _mic, child: const Text('MIC')),
+            _botonNaranja(
+              texto: 'MIC',
+              icono: Icons.circle_outlined,
+              onPressed: _ocupado ? null : _mic,
+            ),
         ],
       );
     }
     return const SizedBox.shrink();
+  }
+
+  Widget _botonNaranja({
+    required String texto,
+    required VoidCallback? onPressed,
+    IconData? icono,
+  }) {
+    return SizedBox(
+      height: 52,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(99),
+          gradient: onPressed == null ? null : Aero.degradadoBoton,
+          color: onPressed == null ? Aero.reposo : null,
+        ),
+        child: icono == null
+            ? TextButton(
+                onPressed: onPressed,
+                child: Text(
+                  texto,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+              )
+            : TextButton.icon(
+                onPressed: onPressed,
+                icon: Icon(icono, color: Colors.white, size: 18),
+                label: Text(
+                  texto,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+      ),
+    );
   }
 
   Widget _respuesta(CartaVerdad carta) {
@@ -594,39 +963,523 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
   }
 
   Widget _resumen(PartidaVerdad partida) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    String? fotoDe(int id) {
+      for (final persona in partida.sala.participantes) {
+        if (persona.usuarioId == id && (persona.fotoPerfilUrl ?? '').isNotEmpty) {
+          return persona.fotoPerfilUrl;
+        }
+      }
+      return null;
+    }
+
+    return Column(
       children: [
-        const Icon(Icons.emoji_events_rounded, color: Aero.naranjaRico, size: 72),
-        const SizedBox(height: Espacio.sm),
-        Text(
-          'Partida terminada',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall,
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            children: [
+              const _CopaFin(),
+              const Text(
+                'Partida terminada',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Aero.tinta,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 26,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'La sala sigue abierta. Pueden volver al lobby\ny jugar otra vez.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Aero.secundaria, fontSize: 14, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+              if (partida.respuestas.isEmpty)
+                const Text(
+                  'Todavía no hay respuestas.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Aero.secundaria),
+                ),
+              for (final item in partida.respuestas) ...[
+                _tarjetaFin(item, fotoDe(item.usuarioId)),
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
         ),
-        const SizedBox(height: Espacio.sm),
-        Text(
-          'La sala sigue abierta. Pueden volver al lobby y jugar otra vez.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: _botonNaranja(
+              texto: 'Volver al lobby',
+              icono: Icons.replay_rounded,
+              onPressed: _lobby,
+            ),
+          ),
         ),
-        const SizedBox(height: Espacio.base),
-        for (final item in partida.respuestas) ...[
-          _respuesta(item),
-          const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  Widget _tarjetaFin(CartaVerdad carta, String? foto) {
+    final estado = switch (carta.estado) {
+      'rechazado' => 'rechazó el reto',
+      'vencido' => 'se quedó sin tiempo',
+      _ => 'respondió',
+    };
+    return Cristal(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UserAvatar(url: foto, nombre: carta.nombreUsuario, radio: 22, online: true),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${carta.nombreUsuario} $estado',
+                  style: const TextStyle(
+                    color: Aero.tinta,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+                if ((carta.textoCarta ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    carta.textoCarta!,
+                    style: const TextStyle(color: Aero.secundaria, fontSize: 13, height: 1.25),
+                  ),
+                ],
+                if ((carta.respuesta ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    carta.respuesta!,
+                    style: const TextStyle(
+                      color: Aero.tinta,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+                if (carta.url != null && carta.esFoto) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      carta.url!,
+                      width: 72,
+                      height: 72,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) => const SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: Icon(IconosMiwi.fotoNoDisponible, color: Aero.secundaria),
+                      ),
+                    ),
+                  ),
+                ],
+                if (carta.url != null && carta.esAudio) ...[
+                  const SizedBox(height: 8),
+                  _ReproductorNota(url: carta.url!),
+                ],
+                if (carta.url != null && carta.esVideo) ...[
+                  const SizedBox(height: 8),
+                  _ClipVideo(url: carta.url!, compacto: true),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _botonReportar(carta.id),
         ],
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _lobby, child: const Text('Volver al lobby')),
+      ),
+    );
+  }
+
+  Widget _botonReportar(int id) {
+    return Material(
+      color: const Color(0xFFFFF3EC),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: () => _reportar(id),
+        borderRadius: BorderRadius.circular(20),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFF58B56)),
+              SizedBox(width: 4),
+              Text(
+                'Reportar',
+                style: TextStyle(
+                  color: Color(0xFFF58B56),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CopaFin extends StatelessWidget {
+  const _CopaFin();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      height: 148,
+      width: double.infinity,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            bottom: 8,
+            child: CustomPaint(size: Size(230, 48), painter: _NubesFin()),
+          ),
+          Positioned(left: 28, top: 36, child: Icon(Icons.star_rounded, color: Color(0xFFFFC83D), size: 18)),
+          Positioned(left: 58, top: 14, child: Icon(Icons.star_rounded, color: Color(0xFFFFD56A), size: 12)),
+          Positioned(right: 42, top: 22, child: Icon(Icons.star_rounded, color: Color(0xFFFFC83D), size: 16)),
+          Positioned(right: 22, top: 52, child: Icon(Icons.star_rounded, color: Color(0xFFFFE08A), size: 12)),
+          Positioned(left: 18, bottom: 34, child: Icon(Icons.star_rounded, color: Color(0xFFFFD56A), size: 14)),
+          SizedBox(width: 96, height: 96, child: CustomPaint(painter: _PintorCopa())),
+        ],
+      ),
+    );
+  }
+}
+
+class _NubesFin extends CustomPainter {
+  const _NubesFin();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final nube = Paint()..color = const Color(0xF5FFFFFF);
+    canvas.drawOval(
+      Rect.fromLTWH(size.width * 0.16, size.height * 0.38, size.width * 0.68, size.height * 0.62),
+      nube,
+    );
+    canvas.drawCircle(Offset(size.width * 0.32, size.height * 0.55), size.height * 0.42, nube);
+    canvas.drawCircle(Offset(size.width * 0.55, size.height * 0.40), size.height * 0.52, nube);
+    canvas.drawCircle(Offset(size.width * 0.74, size.height * 0.58), size.height * 0.36, nube);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PintorCopa extends CustomPainter {
+  const _PintorCopa();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final oro = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFFE7A0), Color(0xFFF5A623), Color(0xFFE08A12)],
+      ).createShader(Offset.zero & size);
+    final asa = Paint()
+      ..color = const Color(0xFFF0B429)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.07
+      ..strokeCap = StrokeCap.round;
+
+    final copa = Path()
+      ..moveTo(w * 0.28, h * 0.12)
+      ..lineTo(w * 0.72, h * 0.12)
+      ..quadraticBezierTo(w * 0.78, h * 0.42, w * 0.62, h * 0.55)
+      ..lineTo(w * 0.38, h * 0.55)
+      ..quadraticBezierTo(w * 0.22, h * 0.42, w * 0.28, h * 0.12)
+      ..close();
+    canvas.drawPath(copa, oro);
+    canvas.drawArc(Rect.fromLTWH(w * 0.02, h * 0.14, w * 0.28, h * 0.32), -1.2, 2.4, false, asa);
+    canvas.drawArc(Rect.fromLTWH(w * 0.70, h * 0.14, w * 0.28, h * 0.32), 1.9, 2.4, false, asa);
+    _estrella(canvas, Offset(w * 0.5, h * 0.34), w * 0.11, Paint()..color = const Color(0xFFFFF8E8));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.44, h * 0.54, w * 0.12, h * 0.16),
+        const Radius.circular(4),
+      ),
+      oro,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.30, h * 0.69, w * 0.40, h * 0.09),
+        Radius.circular(w * 0.04),
+      ),
+      oro,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.22, h * 0.77, w * 0.56, h * 0.08),
+        Radius.circular(w * 0.04),
+      ),
+      oro,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.36, h * 0.18, w * 0.055, h * 0.2),
+        const Radius.circular(4),
+      ),
+      Paint()..color = const Color(0xFFFFF6D8),
+    );
+  }
+
+  void _estrella(Canvas canvas, Offset centro, double radio, Paint paint) {
+    const puntos = <Offset>[
+      Offset(0, -1),
+      Offset(0.22, -0.31),
+      Offset(0.95, -0.31),
+      Offset(0.36, 0.12),
+      Offset(0.59, 0.81),
+      Offset(0, 0.38),
+      Offset(-0.59, 0.81),
+      Offset(-0.36, 0.12),
+      Offset(-0.95, -0.31),
+      Offset(-0.22, -0.31),
+    ];
+    final camino = Path();
+    for (var i = 0; i < puntos.length; i++) {
+      final punto = centro + puntos[i] * radio;
+      if (i == 0) {
+        camino.moveTo(punto.dx, punto.dy);
+      } else {
+        camino.lineTo(punto.dx, punto.dy);
+      }
+    }
+    camino.close();
+    canvas.drawPath(camino, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ReproductorNota extends StatefulWidget {
+  const _ReproductorNota({required this.url});
+
+  final String url;
+
+  @override
+  State<_ReproductorNota> createState() => _ReproductorNotaState();
+}
+
+class _ReproductorNotaState extends State<_ReproductorNota> {
+  final _player = AudioPlayer();
+  Duration _posicion = Duration.zero;
+  Duration _duracion = Duration.zero;
+  bool _sonando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.onDurationChanged.listen((duracion) {
+      if (mounted) setState(() => _duracion = duracion);
+    });
+    _player.onPositionChanged.listen((posicion) {
+      if (mounted) setState(() => _posicion = posicion);
+    });
+    _player.onPlayerStateChanged.listen((estado) {
+      if (mounted) setState(() => _sonando = estado == PlayerState.playing);
+    });
+    _player.onPlayerComplete.listen((_) {
+      if (!mounted) return;
+      setState(() {
+        _sonando = false;
+        _posicion = _duracion;
+      });
+    });
+    _player.setSource(UrlSource(widget.url));
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  String _reloj(Duration valor) {
+    final minutos = valor.inMinutes;
+    final segundos = valor.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutos:$segundos';
+  }
+
+  Future<void> _alternar() async {
+    try {
+      if (_sonando) {
+        await _player.pause();
+      } else if (_player.state == PlayerState.paused) {
+        await _player.resume();
+      } else {
+        await _player.play(UrlSource(widget.url));
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _duracion.inMilliseconds;
+    final avance = total == 0 ? 0.0 : (_posicion.inMilliseconds / total).clamp(0.0, 1.0);
+    final marca = _sonando || _posicion > Duration.zero ? _posicion : _duracion;
+    return Row(
+      children: [
+        Material(
+          color: const Color(0xFFF58B56),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: _alternar,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(
+                _sonando ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: avance,
+              minHeight: 4,
+              backgroundColor: const Color(0xFFFFE0CC),
+              color: const Color(0xFFF58B56),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          _reloj(marca),
+          style: const TextStyle(color: Aero.secundaria, fontSize: 12, fontWeight: FontWeight.w700),
+        ),
       ],
     );
   }
 }
 
+class _Medalla extends StatelessWidget {
+  const _Medalla({
+    required this.fondo,
+    required this.icono,
+    required this.color,
+  });
+
+  final Color fondo;
+  final IconData icono;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(color: fondo, shape: BoxShape.circle),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(icono, color: color, size: 18),
+      ),
+    );
+  }
+}
+
+class _AvisoMedio extends StatelessWidget {
+  const _AvisoMedio({required this.icono, required this.texto});
+
+  final IconData icono;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7F2),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(icono, color: const Color(0xFFF58B56), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                texto,
+                style: const TextStyle(
+                  color: Aero.tinta,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Diana extends StatelessWidget {
+  const _Diana();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color(0xFFFFE8E4),
+        shape: BoxShape.circle,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(8),
+        child: Icon(Icons.gps_fixed_rounded, color: Color(0xFFE25B5B), size: 20),
+      ),
+    );
+  }
+}
+
+class _CaraVerdad extends StatelessWidget {
+  const _CaraVerdad();
+
+  @override
+  Widget build(BuildContext context) {
+    const marca = TextStyle(
+      color: Color(0xFF7C6BF2),
+      fontWeight: FontWeight.w800,
+      fontSize: 16,
+    );
+    return const SizedBox(
+      width: 78,
+      height: 56,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Text('😊', style: TextStyle(fontSize: 40)),
+          Positioned(left: 0, top: 2, child: Text('?', style: marca)),
+          Positioned(right: 2, top: 10, child: Text('?', style: marca)),
+        ],
+      ),
+    );
+  }
+}
+
 class _ClipVideo extends StatefulWidget {
-  const _ClipVideo({required this.url});
+  const _ClipVideo({required this.url, this.compacto = false});
 
   final String url;
+  final bool compacto;
 
   @override
   State<_ClipVideo> createState() => _ClipVideoState();
@@ -638,7 +1491,14 @@ class _ClipVideoState extends State<_ClipVideo> {
   @override
   void initState() {
     super.initState();
+    var sonando = false;
     _control = VideoPlayerController.networkUrl(Uri.parse(widget.url))
+      ..addListener(() {
+        final ahora = _control.value.isPlaying;
+        if (!mounted || ahora == sonando) return;
+        sonando = ahora;
+        setState(() {});
+      })
       ..initialize().then((_) {
         if (mounted) setState(() {});
       });
@@ -652,7 +1512,41 @@ class _ClipVideoState extends State<_ClipVideo> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_control.value.isInitialized) {
+    final listo = _control.value.isInitialized;
+    if (widget.compacto) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 96,
+          height: 72,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Color(0xFFFFF1E6)),
+              if (listo) VideoPlayer(_control),
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: listo
+                      ? () => _control.value.isPlaying ? _control.pause() : _control.play()
+                      : null,
+                  child: Center(
+                    child: Icon(
+                      listo && _control.value.isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (!listo) {
       return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
     }
     return Column(

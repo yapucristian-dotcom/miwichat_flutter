@@ -1,3 +1,4 @@
+import 'package:crazy_game/widgets/retrato_mobile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_seleccion_mobile_page.dart';
@@ -14,6 +15,10 @@ void main() {
 
     expect(find.text('Ovillotanque'), findsWidgets);
     expect(_retratoDe('mobile_ovillotanque'), findsOneWidget);
+    final marco = tester.getSize(find.byType(RetratoMobile));
+    expect(marco.width, lessThan(180));
+    expect(marco.height, lessThan(180));
+    expect(tester.takeException(), isNull);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'Pezcohete'));
     await tester.pump();

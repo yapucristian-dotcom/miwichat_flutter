@@ -5,7 +5,6 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:crazy_game/game/audio/audio_settings.dart';
 import 'package:crazy_game/game/audio/bgm_controller.dart';
 import 'package:crazy_game/game/config/game_config.dart';
-import 'package:crazy_game/game/core/models/nombres_mapa.dart';
 import 'package:crazy_game/game/core/events/game_event.dart';
 import 'package:crazy_game/game/core/models/player_state.dart';
 import 'package:crazy_game/game/core/models/turn_phase.dart';
@@ -20,6 +19,7 @@ import 'package:miwichat_flutter/core/models/models.dart';
 import 'package:miwichat_flutter/core/realtime/reverb_service.dart';
 import 'package:miwichat_flutter/core/session/session_controller.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_models.dart';
+import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_resultado_dialog.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
@@ -104,6 +104,8 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
   StreamSubscription<void>? _vozTerminada;
   Timer? _timerGrabacion;
   Timer? _volverTrasGanador;
+  BuildContext? _dialogoResultado;
+  bool _cerrarRutaPermitido = false;
   bool _grabando = false;
   bool _enviandoVoz = false;
   int _segundosGrabados = 0;
@@ -146,6 +148,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
             localPlayerId: _miId,
             onLocalInput: _encolar,
             ssSiempre: widget.sala.ssSiempre,
+            semillaEsperada: widget.sala.semilla,
           );
     _escuchar();
     _ciclo();
@@ -528,10 +531,10 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('La sala se cerro.')),
     );
-    Navigator.of(context).pop();
+    _pedirPop();
   }
 
-  Future<void> _volverAlLobby({bool avisarServidor = true}) async {
+  Future<void> _volverAlLobby({bool? avisarServidor}) async {
     if (_cerrado) {
       return;
     }
@@ -540,16 +543,45 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     _reloj = null;
     _volverTrasGanador?.cancel();
     _volverTrasGanador = null;
-    if (avisarServidor) {
+    final dialogo = _dialogoResultado;
+    _dialogoResultado = null;
+    if (dialogo != null && dialogo.mounted) {
+      Navigator.of(dialogo).pop();
+    }
+    // Solo quien creó la sala avisa. Si un invitado llama a terminar, el
+    // servidor lo saca de la sala porque no reconoce el fin de Crazycat.
+    if (avisarServidor ?? _soyAnfitrion) {
       try {
         await _api.terminarPartidaCrazycat(widget.sala.id);
       } catch (_) {
         // El rival o el latido ya devolvieron la sala a espera.
       }
     }
-    if (mounted) {
-      Navigator.of(context).pop();
+    _pedirPop();
+  }
+
+  void _pedirPop() {
+    if (!mounted) {
+      return;
     }
+    setState(() => _cerrarRutaPermitido = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop();
+      }
+    });
+  }
+
+  void _alSalir() {
+    if (_session.state.phase == TurnPhase.gameOver) {
+      _volverAlLobby();
+      return;
+    }
+    _salirPorUsuario();
   }
 
   Future<void> _salirPorUsuario() async {
@@ -565,9 +597,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       await _api.salirSalaCrazycat(widget.sala.id);
     } catch (_) {
     }
-    if (mounted) {
-      Navigator.of(context).pop();
-    }
+    _pedirPop();
   }
 
   void _recibirEstadoPorSocket(Map<String, dynamic> data) {
@@ -639,19 +669,19 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: false,
+      canPop: _cerrarRutaPermitido,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _cerrado) {
           return;
         }
-        _salirPorUsuario();
+        _alSalir();
       },
       child: GameScreen(
       session: _session,
       controlledPlayerId: _miId,
       startOnLoad: false,
       allowRestart: false,
-      onBack: _salirPorUsuario,
+      onBack: _alSalir,
       onBackLabel: 'SALA',
       canRecordVoice: true,
       recordingVoice: _grabando,
@@ -659,6 +689,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       onStartVoice: _iniciarGrabacion,
       onCancelVoice: _cancelarGrabacion,
       onSendVoice: _detenerYEnviar,
+      mostrarCartelFin: false,
       onMatchEnded: _programarVueltaAlLobby,
       ),
     );
@@ -669,9 +700,6 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       return;
     }
     _volverTrasGanador = Timer(const Duration(seconds: 20), () {
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).maybePop();
-      }
       _volverAlLobby();
     });
     if (!mounted) {
@@ -696,58 +724,54 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     final yo = estado.tryPlayerById(_miId);
     final xp = (yo?.damageDealt ?? 0) ~/ 5;
     final nivel = 1 + xp ~/ 100;
-    final mapa = NombresMapa.de(estado.mapId);
-    final segundos = estado.tick ~/ 60;
+    final resto = xp % 100;
+    final colorEquipo = switch (estado.winningTeam) {
+      0 => const Color(0xFFF58B56),
+      1 => const Color(0xFF3D8BFF),
+      _ => const Color(0xFF645950),
+    };
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (dialogo) {
-        return AlertDialog(
-          title: Text(titulo),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(equipo),
-                if (mvp != null) Text('MVP ${mvp.tag}'),
-                const SizedBox(height: 8),
-                const Text('JUGADOR    DAÑO    ACIERTOS    ORO    XP'),
-                for (final jugador in ordenados)
-                  Text(
-                    '${jugador.tag}    ${jugador.damageDealt.round()}    '
-                    '${jugador.shotsHit}/${jugador.shotsFired}    '
-                    '${jugador.damageDealt ~/ 10}    ${jugador.damageDealt ~/ 5}',
-                  ),
-                const SizedBox(height: 12),
-                const Text('TUS RECOMPENSAS'),
-                Text('Oro ${(yo?.damageDealt ?? 0) ~/ 10}   ·   XP $xp   ·   nivel $nivel'),
-                const SizedBox(height: 4),
-                LinearProgressIndicator(value: (xp % 100) / 100),
-                const SizedBox(height: 8),
-                Text('$mapa  ·  ${estado.turnIndex} turnos  ·  $segundos s'),
-                const SizedBox(height: 8),
-                const Text('El servidor guarda estos números al cerrar la partida.'),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogo).pop();
-                _volverAlLobby();
-              },
-              child: const Text('VOLVER A JUGAR'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogo).pop();
-                _volverAlLobby();
-              },
-              child: const Text('Salir a la sala'),
-            ),
+        _dialogoResultado = dialogo;
+        return CrazycatResultadoDialog(
+          titulo: titulo,
+          subtitulo: equipo,
+          colorEquipo: colorEquipo,
+          mvp: mvp?.tag,
+          oro: (yo?.damageDealt ?? 0) ~/ 10,
+          xp: xp,
+          nivel: nivel,
+          progreso: resto / 100,
+          faltaXp: resto == 0 ? 100 : 100 - resto,
+          alCerrar: _volverAlLobby,
+          filas: [
+            for (final jugador in ordenados)
+              FilaResultado(
+                nombre: jugador.tag,
+                foto: _fotoDe(jugador.id.slot),
+                equipo: jugador.team,
+                dano: jugador.damageDealt.round(),
+                aciertos: jugador.shotsHit,
+                disparos: jugador.shotsFired,
+                oro: jugador.damageDealt ~/ 10,
+                xp: jugador.damageDealt ~/ 5,
+                mvp: mvp != null && jugador.id == mvp.id,
+              ),
           ],
         );
       },
     );
+  }
+
+  String? _fotoDe(int slot) {
+    for (final persona in widget.sala.participantes) {
+      if (persona.slot == slot) {
+        return persona.fotoPerfilUrl;
+      }
+    }
+    return null;
   }
 
   Future<void> _iniciarGrabacion() async {

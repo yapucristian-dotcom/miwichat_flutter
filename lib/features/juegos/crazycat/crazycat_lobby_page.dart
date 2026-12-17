@@ -37,6 +37,10 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
   bool _cargando = true;
   bool _saliendo = false;
   bool _abriendo = false;
+
+  /// La partida que acabamos de cerrar sigue en el servidor un momento.
+  /// No hay que volver a entrar hasta que la sala quede en espera.
+  bool _esperarNuevaPartida = false;
   final _textoChat = TextEditingController();
   final _chat = <({int id, String nombre, String texto})>[];
 
@@ -157,14 +161,25 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
   }
 
   void _talVezJugar(SalaCrazycat sala) {
-    if (!sala.enJuego || sala.miSlot == null || _abriendo || !mounted) {
+    if (!sala.enJuego) {
+      _esperarNuevaPartida = false;
+    }
+    if (_esperarNuevaPartida || !sala.enJuego || sala.miSlot == null || _abriendo || !mounted) {
       return;
     }
     _abriendo = true;
-    // El lobby y la partida usan el mismo canal. Si el socket del lobby
-    // sigue abierto, el invitado parsea 20 snapshots por segundo dos veces
-    // y la segunda ronda se siente lenta.
-    _reverb.cerrar();
+    // El lobby y la partida usan el mismo canal. Hay que cerrar el del lobby
+    // antes de abrir la partida: si siguen los dos, cada snapshot se procesa
+    // dos veces y la siguiente ronda se siente lenta.
+    _abrirPartida(sala);
+  }
+
+  Future<void> _abrirPartida(SalaCrazycat sala) async {
+    await _reverb.cerrar();
+    if (!mounted) {
+      _abriendo = false;
+      return;
+    }
     Navigator.of(context)
         .push(
           MaterialPageRoute<void>(
@@ -173,6 +188,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         )
         .then((_) async {
           _abriendo = false;
+          _esperarNuevaPartida = true;
           if (!mounted) {
             return;
           }
