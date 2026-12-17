@@ -110,6 +110,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
   bool _enviandoVoz = false;
   int _segundosGrabados = 0;
   bool _finPublicado = false;
+  DateTime? _finEn;
 
   @override
   void initState() {
@@ -194,9 +195,10 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
   /// El socket es de fiar si esta suscrito y hemos sabido de el hace poco.
   ///
   /// El invitado solo se fia de los snapshots del anfitrion: el eco de otros
-  /// invitados no garantiza que el anfitrion nos llegue. El anfitrion exige
-  /// que todos los invitados que alguna vez han hecho eco sigan haciendolo;
-  /// el que nunca conecto el socket avisa por HTTP (`sin_socket`).
+  /// invitados no garantiza que el anfitrion nos llegue. El anfitrion no da
+  /// el canal por bueno hasta que cada rival de la sala ha saludado; si la
+  /// lista de ecos esta vacia, quien acaba de entrar se quedaria a un estado
+  /// por segundo.
   bool get _socketVivo {
     if (!_reverb.suscrito) {
       return false;
@@ -206,8 +208,19 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       final visto = _ultimoSnapshotSocket;
       return visto != null && ahora.difference(visto) < _margenSocket;
     }
-    for (final visto in _ecoPorUsuario.values) {
-      if (ahora.difference(visto) >= _margenSocket) {
+    // Hasta que cada rival haya saludado, el HTTP va rápido. Si damos el
+    // socket por bueno con la lista vacía, quien acaba de entrar solo recibe
+    // un estado por segundo y su gato camina a saltos.
+    final otros = [
+      for (final persona in widget.sala.participantes)
+        if (persona.usuarioId != _yoId) persona.usuarioId,
+    ];
+    if (otros.isEmpty) {
+      return true;
+    }
+    for (final id in otros) {
+      final visto = _ecoPorUsuario[id];
+      if (visto == null || ahora.difference(visto) >= _margenSocket) {
         return false;
       }
     }
@@ -238,10 +251,24 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       return;
     }
     if (_session.state.phase == TurnPhase.gameOver) {
-      if (!_finPublicado && _soyAnfitrion) {
-        _finPublicado = true;
-        _empujarEstado();
-        _publicarEstado();
+      if (_soyAnfitrion) {
+        final ahora = DateTime.now();
+        final finEn = _finEn;
+        if (!_finPublicado) {
+          _finPublicado = true;
+          _finEn = ahora;
+          _ultimoEmpuje = ahora;
+          _empujarEstado();
+          _publicarEstado();
+        } else if (finEn != null &&
+            ahora.difference(finEn) < const Duration(seconds: 3) &&
+            ahora.difference(_ultimoEmpuje) >= _cadenciaEmpuje) {
+          // El reloj de la simulación sigue subiendo. Reenviar el fin hace
+          // que un invitado que ya vio un vuelo más nuevo no se quede sin
+          // el resultado.
+          _ultimoEmpuje = ahora;
+          _empujarEstado();
+        }
       }
       return;
     }
@@ -690,6 +717,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       onCancelVoice: _cancelarGrabacion,
       onSendVoice: _detenerYEnviar,
       mostrarCartelFin: false,
+      seguirEnFondo: _soyAnfitrion,
       onMatchEnded: _programarVueltaAlLobby,
       ),
     );
