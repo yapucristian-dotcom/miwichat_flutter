@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:crazy_game/game/audio/bgm_controller.dart';
+import 'package:crazy_game/game/core/models/mobile_catalogo.dart';
+import 'package:crazy_game/game/core/models/nombres_mapa.dart';
+import 'package:crazy_game/widgets/retrato_mobile.dart';
+import 'package:crazy_game/widgets/vista_previa_mapa.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:miwichat_flutter/core/api/api_exception.dart';
@@ -8,13 +12,12 @@ import 'package:miwichat_flutter/core/models/models.dart';
 import 'package:miwichat_flutter/core/realtime/reverb_service.dart';
 import 'package:miwichat_flutter/core/session/session_controller.dart';
 import 'package:miwichat_flutter/core/theme/aero.dart';
-import 'package:miwichat_flutter/core/widgets/aero_fondo.dart';
 import 'package:miwichat_flutter/core/widgets/app_states.dart';
+import 'package:miwichat_flutter/core/widgets/user_avatar.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_models.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_seleccion_mobile_page.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_partida_page.dart';
 import 'package:miwichat_flutter/features/juegos/invitar_amigos_sala.dart';
-import 'package:miwichat_flutter/features/juegos/piezas_juego.dart';
 import 'package:provider/provider.dart';
 
 class CrazycatLobbyPage extends StatefulWidget {
@@ -407,20 +410,72 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         _salir();
       },
       child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: Text('SALA #${widget.salaId} · CRAZYCAT'),
-        actions: [
-          if (_sala != null && _sala!.soyAnfitrion && _sala!.esperando)
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _cabecera(),
+              Expanded(child: _cuerpo()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cabecera() {
+    final enLinea = _sala?.jugadores ?? 0;
+    final puedeInvitar = _sala != null && _sala!.soyAnfitrion && _sala!.esperando;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Volver',
+            onPressed: _salir,
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Aero.tinta),
+          ),
+          Expanded(
+            child: Column(
+              children: [
+                Text(
+                  'SALA #${widget.salaId}',
+                  style: const TextStyle(
+                    color: Aero.tinta,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: Aero.conectado,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'En línea: $enLinea',
+                      style: const TextStyle(color: Aero.secundaria, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (puedeInvitar)
             IconButton(
               tooltip: 'Invitar amigos',
               onPressed: _invitar,
-              icon: const Icon(Icons.person_add_alt_1_outlined),
+              icon: const Icon(Icons.person_add_alt_1_outlined, color: Aero.tinta),
             ),
-          TextButton(onPressed: _salir, child: const Text('Salir')),
+          _SalirPastilla(onPressed: _salir),
         ],
-      ),
-      body: _cuerpo(),
       ),
     );
   }
@@ -439,10 +494,13 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
     }
 
     final sala = _sala!;
-    final azules = sala.delEquipo(0);
-    final rosas = sala.delEquipo(1);
+    final naranjas = sala.delEquipo(0);
+    final azules = sala.delEquipo(1);
     final puedeIniciar =
         sala.soyAnfitrion && sala.esperando && sala.jugadores >= 2 && sala.hayAmbosEquipos;
+    final anfitrion = sala.soyAnfitrion && sala.esperando;
+    final minutos = sala.segundosTurno ~/ 60;
+    final resto = (sala.segundosTurno % 60).toString().padLeft(2, '0');
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -452,10 +510,27 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         Espacio.lg,
       ),
       children: [
-        Cristal(
-          child: Text(
-            '${sala.nombre}  ·  ${sala.jugadores}/${sala.cupos}  ·  ${sala.modo.replaceAll('v', ' vs ')}  ·  ${sala.esperando ? 'Esperando' : sala.estado}',
-            style: Theme.of(context).textTheme.bodyMedium,
+        _Tarjeta(
+          child: Row(
+            children: [
+              const Icon(Icons.schedule_rounded, size: 18, color: Aero.secundaria),
+              const SizedBox(width: 6),
+              Text('Tiempo: $minutos:$resto', style: _estiloDato),
+              const SizedBox(width: 10),
+              const Icon(Icons.groups_rounded, size: 18, color: Aero.secundaria),
+              const SizedBox(width: 4),
+              Text(sala.modo.replaceAll('v', ' vs '), style: _estiloDato),
+              const Spacer(),
+              const Icon(Icons.emoji_events_outlined, size: 18, color: Aero.secundaria),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  sala.esperando ? 'Esperando...' : sala.estado,
+                  overflow: TextOverflow.ellipsis,
+                  style: _estiloDato,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: Espacio.base),
@@ -464,19 +539,25 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
           children: [
             Expanded(
               child: _ColumnaEquipo(
-                titulo: 'EQUIPO NARANJA',
-                color: const Color(0xFFFF6A00),
-                miembros: azules,
+                titulo: 'Equipo Naranja',
+                icono: const _IconoCorona(),
+                fondo: const Color(0xFFFFF4EC),
+                borde: const Color(0xFFFFE0C8),
+                tinta: const Color(0xFFF58B56),
+                miembros: naranjas,
                 baseSlot: 0,
                 cupos: sala.cuposPorEquipo,
               ),
             ),
-            const SizedBox(width: Espacio.md),
+            const SizedBox(width: 10),
             Expanded(
               child: _ColumnaEquipo(
-                titulo: 'EQUIPO AZUL',
-                color: const Color(0xFF3D8BFF),
-                miembros: rosas,
+                titulo: 'Equipo Azul',
+                icono: const Icon(Icons.star_outline_rounded, size: 18, color: Color(0xFF5BA3F5)),
+                fondo: const Color(0xFFEEF6FF),
+                borde: const Color(0xFFD6E8FF),
+                tinta: const Color(0xFF5BA3F5),
+                miembros: azules,
                 baseSlot: 4,
                 cupos: sala.cuposPorEquipo,
               ),
@@ -488,137 +569,242 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
+                child: _BotonEquipo(
+                  texto: 'Equipo naranja',
+                  lleno: sala.miEquipo != 0,
                   onPressed: sala.miEquipo == 0 ? null : () => _equipo(0),
-                  child: const Text('Equipo naranja', textAlign: TextAlign.center),
                 ),
               ),
-              const SizedBox(width: Espacio.sm),
+              const SizedBox(width: 10),
               Expanded(
-                child: OutlinedButton(
+                child: _BotonEquipo(
+                  texto: 'Equipo azul',
+                  lleno: sala.miEquipo != 1,
                   onPressed: sala.miEquipo == 1 ? null : () => _equipo(1),
-                  child: const Text('Equipo azul', textAlign: TextAlign.center),
                 ),
               ),
             ],
           ),
           const SizedBox(height: Espacio.md),
-          Text(
-            'Mapa ${sala.mapa == 'tejados_lima' ? 'Tejados de Lima' : 'Bahía Bigote'} · ${sala.segundosTurno}s · ${sala.ssSiempre ? 'SS libre' : 'SS con carga'}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: Espacio.sm),
-          if (sala.soyAnfitrion)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+          _Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ChoiceChip(
-                  label: const Text('Bahía Bigote'),
-                  selected: sala.mapa == 'bahia_bigote',
-                  onSelected: (_) => _escenario(mapa: 'bahia_bigote'),
+                Row(
+                  children: [
+                    const Icon(Icons.settings_outlined, size: 16, color: Aero.secundaria),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Mapa: ${NombresMapa.de(sala.mapa)} - ${sala.segundosTurno}s - ${sala.ssSiempre ? 'SS libre' : 'SS con carga'}',
+                        style: const TextStyle(
+                          color: Aero.tinta,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                ChoiceChip(
-                  label: const Text('Tejados de Lima'),
-                  selected: sala.mapa == 'tejados_lima',
-                  onSelected: (_) => _escenario(mapa: 'tejados_lima'),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: 96, child: VistaPreviaMapa(mapa: sala.mapa)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final mapa in const [
+                            (NombresMapa.crazy, 'Crazy'),
+                            ('bahia_bigote', 'Bahía Bigote'),
+                            ('tejados_lima', 'Tejados de Lima'),
+                          ])
+                            _Pastilla(
+                              texto: mapa.$2,
+                              elegida: sala.mapa == mapa.$1,
+                              onTap: anfitrion ? () => _escenario(mapa: mapa.$1) : null,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                for (final segundos in const [15, 30, 50])
-                  ChoiceChip(
-                    label: Text('${segundos}s'),
-                    selected: sala.segundosTurno == segundos,
-                    onSelected: (_) => _escenario(segundos: segundos),
-                  ),
-                ChoiceChip(
-                  label: Text(sala.ssSiempre ? 'SS libre' : 'SS con carga'),
-                  selected: sala.ssSiempre,
-                  onSelected: (_) => _escenario(ssSiempre: !sala.ssSiempre),
-                ),
-                for (final modo in const ['1v1', '2v2', '3v3', '4v4'])
-                  ChoiceChip(
-                    label: Text(modo.replaceAll('v', ' vs ')),
-                    selected: sala.modo == modo,
-                    onSelected: (_) => _escenario(modo: modo),
-                  ),
               ],
             ),
-          const SizedBox(height: Espacio.md),
-          Text('TU MOBILE', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: Espacio.sm),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final mobile in const ['ovillotanque', 'pezcohete', 'cajapulta', 'michilaser'])
-                ChoiceChip(
-                  label: Text(mobile),
-                  selected: _miMobile(sala) == mobile,
-                  onSelected: (_) => _elegirMobile(mobile),
-                ),
-            ],
-          ),
-          const SizedBox(height: Espacio.sm),
-          OutlinedButton(
-            onPressed: () async {
-              final elegido = await Navigator.of(context).push<String>(
-                MaterialPageRoute(
-                  builder: (_) => CrazycatSeleccionMobilePage(inicial: _miMobile(sala)),
-                ),
-              );
-              if (elegido != null) {
-                await _elegirMobile(elegido);
-              }
-            },
-            child: const Text('Ver mobiles'),
-          ),
-          const SizedBox(height: Espacio.sm),
-          OutlinedButton(
-            onPressed: () => _marcarListo(sala),
-            child: Text(_yoListo(sala) ? 'Ya estás listo' : '¡LISTO!'),
           ),
           const SizedBox(height: Espacio.md),
-          if (sala.soyAnfitrion) ...[
-            OutlinedButton.icon(
-              onPressed: _invitar,
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Invitar amigos'),
+          _Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.tune_rounded, size: 16, color: Aero.secundaria),
+                    SizedBox(width: 6),
+                    Text(
+                      'Opciones de partida',
+                      style: TextStyle(
+                        color: Aero.tinta,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final segundos in const [15, 30, 50])
+                      _Pastilla(
+                        texto: '${segundos}s',
+                        elegida: sala.segundosTurno == segundos,
+                        onTap: anfitrion ? () => _escenario(segundos: segundos) : null,
+                      ),
+                    _Pastilla(
+                      texto: sala.ssSiempre ? 'SS libre' : 'SS con carga',
+                      elegida: true,
+                      onTap: anfitrion ? () => _escenario(ssSiempre: !sala.ssSiempre) : null,
+                    ),
+                    for (final modo in const ['1v1', '2v2', '3v3', '4v4'])
+                      _Pastilla(
+                        texto: modo.replaceAll('v', ' vs '),
+                        elegida: sala.modo == modo,
+                        onTap: anfitrion ? () => _escenario(modo: modo) : null,
+                      ),
+                  ],
+                ),
+              ],
             ),
+          ),
+          const SizedBox(height: Espacio.md),
+          _Tarjeta(
+            child: Column(
+              children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Tu mobile',
+                    style: TextStyle(
+                      color: Aero.tinta,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                RetratoMobile(id: _miMobile(sala)),
+                const SizedBox(height: 8),
+                Text(
+                  CatalogoMobiles.de(_miMobile(sala)).nombre,
+                  style: const TextStyle(
+                    color: Aero.tinta,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final mobile in CatalogoMobiles.todos)
+                      _Pastilla(
+                        texto: mobile.nombre,
+                        elegida: _miMobile(sala) == mobile.id,
+                        onTap: () => _elegirMobile(mobile.id),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () async {
+                    final elegido = await Navigator.of(context).push<String>(
+                      MaterialPageRoute(
+                        builder: (_) => CrazycatSeleccionMobilePage(inicial: _miMobile(sala)),
+                      ),
+                    );
+                    if (elegido != null) {
+                      await _elegirMobile(elegido);
+                    }
+                  },
+                  child: const Text('Ver detalle'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Espacio.md),
+          _BotonEquipo(
+            texto: _yoListo(sala) ? 'Ya estás listo' : '¡Listo!',
+            lleno: !_yoListo(sala),
+            icono: Icons.check_rounded,
+            onPressed: () => _marcarListo(sala),
+          ),
+          if (sala.soyAnfitrion) ...[
             const SizedBox(height: Espacio.sm),
-            FilledButton(
+            _BotonEquipo(
+              texto: 'Iniciar partida',
+              lleno: true,
+              icono: Icons.play_arrow_rounded,
               onPressed: puedeIniciar ? _iniciar : null,
-              child: const Text('Iniciar partida'),
             ),
             const SizedBox(height: Espacio.sm),
             Text(
               _avisoInicio(sala: sala, puedeIniciar: puedeIniciar),
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: Aero.secundaria),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Aero.secundaria, fontSize: 12),
             ),
           ] else
-            Text(
-              'Espera a que quien creo la sala inicie la partida.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
-            ),
-          const SizedBox(height: Espacio.lg),
-          Text('CHAT', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: Espacio.sm),
-          for (final linea in _chat)
-            Text('${linea.nombre}: ${linea.texto}'),
-          const SizedBox(height: Espacio.sm),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _textoChat,
-                  decoration: const InputDecoration(hintText: 'Mensaje de la sala'),
-                  onSubmitted: (_) => _enviarChat(),
-                ),
+            const Padding(
+              padding: EdgeInsets.only(top: Espacio.sm),
+              child: Text(
+                'Espera a que quien creó la sala inicie la partida.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Aero.secundaria, fontSize: 13),
               ),
-              const SizedBox(width: Espacio.sm),
-              FilledButton(onPressed: _enviarChat, child: const Text('ENVIAR')),
-            ],
+            ),
+          const SizedBox(height: Espacio.md),
+          _Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Chat',
+                  style: TextStyle(
+                    color: Aero.tinta,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final linea in _chat)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${linea.nombre}: ${linea.texto}',
+                      style: const TextStyle(color: Aero.tinta, fontSize: 13),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _textoChat,
+                        decoration: const InputDecoration(hintText: 'Mensaje de la sala'),
+                        onSubmitted: (_) => _enviarChat(),
+                      ),
+                    ),
+                    const SizedBox(width: Espacio.sm),
+                    FilledButton(onPressed: _enviarChat, child: const Text('Enviar')),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ],
@@ -639,61 +825,325 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
   }
 }
 
+const _estiloDato = TextStyle(
+  color: Aero.tinta,
+  fontSize: 13,
+  fontWeight: FontWeight.w700,
+);
+
+class _Tarjeta extends StatelessWidget {
+  const _Tarjeta({required this.child, this.fondo, this.borde});
+
+  final Widget child;
+  final Color? fondo;
+  final Color? borde;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fondo ?? Aero.blanco,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borde ?? Aero.blanco),
+        boxShadow: Aero.sombraSuave,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: child,
+      ),
+    );
+  }
+}
+
 class _ColumnaEquipo extends StatelessWidget {
   const _ColumnaEquipo({
     required this.titulo,
-    required this.color,
+    required this.icono,
+    required this.fondo,
+    required this.borde,
+    required this.tinta,
     required this.miembros,
     required this.baseSlot,
     required this.cupos,
   });
 
   final String titulo;
-  final Color color;
+  final Widget icono;
+  final Color fondo;
+  final Color borde;
+  final Color tinta;
   final List<ParticipanteCrazycat> miembros;
   final int baseSlot;
   final int cupos;
 
   @override
   Widget build(BuildContext context) {
-    return Cristal(
-      padding: const EdgeInsets.all(Espacio.md),
+    return _Tarjeta(
+      fondo: fondo,
+      borde: borde,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '$titulo (${miembros.length}/$cupos)',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(color: color),
+          Row(
+            children: [
+              icono,
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '$titulo (${miembros.length}/$cupos)',
+                  style: TextStyle(color: tinta, fontWeight: FontWeight.w800, fontSize: 13),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: Espacio.sm),
+          const SizedBox(height: 8),
           for (var i = 0; i < 4; i++)
-            _hueco(context, i),
+            if (i < cupos || miembros.any((m) => m.slot == baseSlot + i))
+              _hueco(i),
         ],
       ),
     );
   }
 
-  Widget _hueco(BuildContext context, int indice) {
+  Widget _hueco(int indice) {
     final slot = baseSlot + indice;
     for (final miembro in miembros) {
       if (miembro.slot != slot) {
         continue;
       }
-      return FilaJugadorSala(
-        nombre: miembro.nombreUsuario,
-        fotoUrl: miembro.fotoPerfilUrl,
-        insignia: miembro.insignia,
-        esAnfitrion: miembro.esAnfitrion,
-        detalle: '${miembro.mobile} · ${miembro.listo ? 'LISTO' : 'Eligiendo…'}',
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            UserAvatar(url: miembro.fotoPerfilUrl, nombre: miembro.nombreUsuario, radio: 16),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    miembro.nombreUsuario,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Aero.tinta,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (miembro.esAnfitrion || miembro.listo) ...[
+                    const SizedBox(height: 2),
+                    _Etiqueta(
+                      texto: miembro.esAnfitrion ? 'Dueño de sala' : 'Listo',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(color: Aero.conectado, shape: BoxShape.circle),
+            ),
+          ],
+        ),
       );
     }
-    final cerrado = indice >= cupos;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Text(
-        cerrado ? 'Cerrado' : '+ Libre',
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Aero.secundaria),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: tinta.withValues(alpha: 0.16), shape: BoxShape.circle),
+            child: Icon(Icons.add_rounded, size: 18, color: tinta),
+          ),
+          const SizedBox(width: 8),
+          const Text('Libre', style: TextStyle(color: Aero.secundaria, fontSize: 13)),
+        ],
       ),
     );
   }
+}
+
+class _Etiqueta extends StatelessWidget {
+  const _Etiqueta({required this.texto});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: const Color(0xFFDDF6EA),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        texto,
+        style: const TextStyle(
+          color: Color(0xFF1B8F58),
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
+class _Pastilla extends StatelessWidget {
+  const _Pastilla({required this.texto, required this.elegida, this.onTap});
+
+  final String texto;
+  final bool elegida;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const naranja = Color(0xFFF58B56);
+    return Material(
+      color: elegida ? Aero.blanco : const Color(0xFFF6F3F0),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (elegida) ...[
+                const Icon(Icons.check_rounded, size: 15, color: naranja),
+                const SizedBox(width: 3),
+              ],
+              Text(
+                texto,
+                style: TextStyle(
+                  color: elegida ? naranja : Aero.secundaria,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotonEquipo extends StatelessWidget {
+  const _BotonEquipo({
+    required this.texto,
+    required this.lleno,
+    required this.onPressed,
+    this.icono = Icons.casino_outlined,
+  });
+
+  final String texto;
+  final bool lleno;
+  final VoidCallback? onPressed;
+  final IconData icono;
+
+  @override
+  Widget build(BuildContext context) {
+    final claro = lleno && onPressed != null;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(24),
+        child: Ink(
+          height: 46,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: claro ? Aero.degradadoBoton : null,
+            color: claro ? null : Aero.blanco,
+            border: claro ? null : Border.all(color: Aero.linea),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icono, size: 18, color: claro ? Aero.blanco : Aero.secundaria),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  texto,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: claro ? Aero.blanco : Aero.tinta,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SalirPastilla extends StatelessWidget {
+  const _SalirPastilla({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFE24B4B),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            'Salir',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IconoCorona extends StatelessWidget {
+  const _IconoCorona();
+
+  @override
+  Widget build(BuildContext context) {
+    return const CustomPaint(size: Size(16, 13), painter: _CoronaPainter());
+  }
+}
+
+class _CoronaPainter extends CustomPainter {
+  const _CoronaPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final trazo = Paint()
+      ..color = const Color(0xFFF5A05A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    final ancho = size.width;
+    final alto = size.height;
+    final camino = Path()
+      ..moveTo(1, alto - 1)
+      ..lineTo(1, alto * 0.42)
+      ..lineTo(ancho * 0.28, alto * 0.68)
+      ..lineTo(ancho * 0.5, 1)
+      ..lineTo(ancho * 0.72, alto * 0.68)
+      ..lineTo(ancho - 1, alto * 0.42)
+      ..lineTo(ancho - 1, alto - 1)
+      ..close();
+    canvas.drawPath(camino, trazo);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

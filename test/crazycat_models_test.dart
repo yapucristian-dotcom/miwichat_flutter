@@ -78,7 +78,7 @@ void main() {
         },
       ],
     });
-    expect(sala.mapa, 'bahia_bigote');
+    expect(sala.mapa, 'crazy');
     expect(sala.participantes.single.mobile, 'pezcohete');
     expect(sala.participantes.single.listo, isTrue);
 

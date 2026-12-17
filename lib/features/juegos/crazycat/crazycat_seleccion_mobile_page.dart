@@ -1,4 +1,5 @@
 import 'package:crazy_game/game/core/models/mobile_catalogo.dart';
+import 'package:crazy_game/widgets/retrato_mobile.dart';
 import 'package:flutter/material.dart';
 
 /// Detalle de un mobile: piloto, stats y los tres tiros.
@@ -22,6 +23,8 @@ class _CrazycatSeleccionMobilePageState extends State<CrazycatSeleccionMobilePag
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Center(child: RetratoMobile(id: _id, lado: 128)),
+          const SizedBox(height: 12),
           Text(mobile.nombre, style: Theme.of(context).textTheme.headlineSmall),
           Text(mobile.piloto),
           const SizedBox(height: 8),

@@ -468,7 +468,7 @@ class _TarjetaPersona extends StatelessWidget {
         child: InkWell(
           onTap: () => context.push('/usuario/${usuario.id}'),
           child: SizedBox(
-            height: 420,
+            height: 105,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -484,7 +484,7 @@ class _TarjetaPersona extends StatelessWidget {
                 else
                   ColoredBox(
                     color: Aero.durazno,
-                    child: Center(child: UserAvatar(usuario: usuario, radio: 64)),
+                    child: Center(child: UserAvatar(usuario: usuario, radio: 16)),
                   ),
                 const DecoratedBox(
                   decoration: BoxDecoration(
@@ -513,7 +513,7 @@ class _TarjetaPersona extends StatelessWidget {
                         titulo,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           color: Aero.blanco,
                           fontWeight: FontWeight.w800,
                         ),
@@ -528,7 +528,7 @@ class _TarjetaPersona extends StatelessWidget {
                                 lugar,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                   color: Aero.blanco,
                                 ),
                               ),

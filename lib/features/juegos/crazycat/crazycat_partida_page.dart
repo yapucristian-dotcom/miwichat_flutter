@@ -5,6 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:crazy_game/game/audio/audio_settings.dart';
 import 'package:crazy_game/game/audio/bgm_controller.dart';
 import 'package:crazy_game/game/config/game_config.dart';
+import 'package:crazy_game/game/core/models/nombres_mapa.dart';
 import 'package:crazy_game/game/core/events/game_event.dart';
 import 'package:crazy_game/game/core/models/player_state.dart';
 import 'package:crazy_game/game/core/models/turn_phase.dart';
@@ -695,11 +696,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     final yo = estado.tryPlayerById(_miId);
     final xp = (yo?.damageDealt ?? 0) ~/ 5;
     final nivel = 1 + xp ~/ 100;
-    final mapa = switch (estado.mapId) {
-      'tejados_lima' => 'Tejados de Lima',
-      'bahia_bigote' => 'Bahía Bigote',
-      _ => 'Isla',
-    };
+    final mapa = NombresMapa.de(estado.mapId);
     final segundos = estado.tick ~/ 60;
     showDialog<void>(
       context: context,
