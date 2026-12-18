@@ -10,6 +10,7 @@ class ParticipanteCrazycat {
     this.esAnfitrion = false,
     this.insignia = 'novato',
     this.mobile = 'ovillotanque',
+    this.coraza = false,
     this.listo = false,
     this.dano = 0,
     this.disparos = 0,
@@ -26,6 +27,7 @@ class ParticipanteCrazycat {
   final bool esAnfitrion;
   final String insignia;
   final String mobile;
+  final bool coraza;
   final bool listo;
   final int dano;
   final int disparos;
@@ -43,6 +45,7 @@ class ParticipanteCrazycat {
       esAnfitrion: asBool(json['es_anfitrion']) ?? false,
       insignia: asString(json['insignia']) ?? 'novato',
       mobile: asString(json['mobile']) ?? 'ovillotanque',
+      coraza: asBool(json['coraza']) ?? false,
       listo: asBool(json['listo']) ?? false,
       dano: asInt(json['dano']) ?? 0,
       disparos: asInt(json['disparos']) ?? 0,

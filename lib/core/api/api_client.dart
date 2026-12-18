@@ -501,9 +501,10 @@ class ApiClient {
     return _salaCrazycatDe(asMap(data['sala']));
   }
 
-  Future<SalaCrazycat> mobileSalaCrazycat(int id, String mobile) async {
+  Future<SalaCrazycat> mobileSalaCrazycat(int id, String mobile, {bool? coraza}) async {
     final data = await _post('/juegos/crazycat/salas/$id/mobile', {
       'mobile': mobile,
+      if (coraza != null) 'coraza': coraza,
     });
     return _salaCrazycatDe(asMap(data['sala']));
   }

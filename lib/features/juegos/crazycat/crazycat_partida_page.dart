@@ -111,6 +111,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
   int _segundosGrabados = 0;
   bool _finPublicado = false;
   DateTime? _finEn;
+  bool _musicaCallada = false;
 
   @override
   void initState() {
@@ -126,6 +127,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
           team: p.equipo,
           name: p.nombreUsuario,
           mobile: p.mobile,
+          coraza: p.coraza,
         ),
     ];
     final slot = widget.sala.miSlot ??
@@ -158,13 +160,24 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     _vozTerminada = _reproductorVoz.onPlayerComplete.listen((_) {
       BgmController.unduck();
     });
+    _session.addListener(_alCambiarSesion);
+  }
+
+  void _alCambiarSesion() {
+    if (_musicaCallada || _session.state.phase != TurnPhase.gameOver) {
+      return;
+    }
+    _musicaCallada = true;
+    BgmController.callar();
   }
 
   @override
   void dispose() {
     _cerrado = true;
+    _session.removeListener(_alCambiarSesion);
     AudioSettings.instance.removeListener(_onAudioSettings);
     _vozTerminada?.cancel();
+    BgmController.callar();
     BgmController.unduck();
     _reloj?.cancel();
     _reloj = null;
@@ -545,13 +558,18 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     return slot == null ? data : {...data, 'slot': slot};
   }
 
-  void _cerrarPorSalaCerrada() {
+  Future<void> _cerrarPorSalaCerrada() async {
     if (_cerrado) {
       return;
     }
     _cerrado = true;
     _reloj?.cancel();
     _reloj = null;
+    if (!mounted) {
+      return;
+    }
+    await BgmController.callar();
+    await _reverb.cerrar();
     if (!mounted) {
       return;
     }
@@ -575,16 +593,40 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     if (dialogo != null && dialogo.mounted) {
       Navigator.of(dialogo).pop();
     }
-    // Solo quien creó la sala avisa. Si un invitado llama a terminar, el
-    // servidor lo saca de la sala porque no reconoce el fin de Crazycat.
-    if (avisarServidor ?? _soyAnfitrion) {
-      try {
-        await _api.terminarPartidaCrazycat(widget.sala.id);
-      } catch (_) {
-        // El rival o el latido ya devolvieron la sala a espera.
-      }
+    // El anfitrión cierra siempre. El invitado solo cierra si el servidor
+    // ya guardó el fin: si llama antes, el servidor lo saca de la sala.
+    final partidaTerminada = _session.state.phase == TurnPhase.gameOver;
+    if (avisarServidor ?? (_soyAnfitrion || partidaTerminada)) {
+      await _cerrarPartidaEnServidor(soloSiElServidorYaTermino: !_soyAnfitrion);
     }
+    await BgmController.callar();
+    await _reverb.cerrar();
     _pedirPop();
+  }
+
+  Future<void> _cerrarPartidaEnServidor({
+    required bool soloSiElServidorYaTermino,
+  }) async {
+    try {
+      if (soloSiElServidorYaTermino) {
+        final datos = await _api.sincronizarCrazycat(widget.sala.id);
+        final fase = datos.estado?['phase']?.toString();
+        if (datos.enJuego && fase != TurnPhase.gameOver.name) {
+          return;
+        }
+        if (!datos.enJuego) {
+          return;
+        }
+      }
+      final sala = await _api.terminarPartidaCrazycat(widget.sala.id);
+      final sigoDentro = sala.miSlot != null ||
+          sala.participantes.any((persona) => persona.usuarioId == _yoId);
+      if (!sigoDentro) {
+        await _api.unirseSalaCrazycat(widget.sala.id);
+      }
+    } catch (_) {
+      // El rival o el latido ya devolvieron la sala a espera.
+    }
   }
 
   void _pedirPop() {
@@ -624,6 +666,8 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       await _api.salirSalaCrazycat(widget.sala.id);
     } catch (_) {
     }
+    await BgmController.callar();
+    await _reverb.cerrar();
     _pedirPop();
   }
 
@@ -774,6 +818,8 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
           progreso: resto / 100,
           faltaXp: resto == 0 ? 100 : 100 - resto,
           alCerrar: _volverAlLobby,
+          alVolverAJugar: _volverAlLobby,
+          alSalir: _volverAlLobby,
           filas: [
             for (final jugador in ordenados)
               FilaResultado(

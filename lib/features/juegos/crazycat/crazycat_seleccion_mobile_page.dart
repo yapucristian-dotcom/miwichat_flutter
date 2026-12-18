@@ -51,7 +51,13 @@ class _CrazycatSeleccionMobilePageState extends State<CrazycatSeleccionMobilePag
           for (final tiro in mobile.tiros)
             ListTile(
               title: Text(tiro.nombre),
-              subtitle: Text('Daño ${tiro.dano.round()}  ·  cráter ${tiro.radio.round()}'),
+              subtitle: Text(
+                tiro.rayos > 1
+                    ? '${tiro.rayos} rayos de ${tiro.dano.round()}'
+                    : tiro.rayos == 1
+                        ? '1 rayo · daño ${tiro.dano.round()}'
+                        : 'Daño ${tiro.dano.round()}  ·  cráter ${tiro.radio.round()}',
+              ),
             ),
           const SizedBox(height: 8),
           Wrap(

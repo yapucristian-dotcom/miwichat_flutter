@@ -44,6 +44,8 @@ class CrazycatResultadoDialog extends StatelessWidget {
     required this.progreso,
     required this.faltaXp,
     required this.alCerrar,
+    this.alVolverAJugar,
+    this.alSalir,
   });
 
   final String titulo;
@@ -57,6 +59,8 @@ class CrazycatResultadoDialog extends StatelessWidget {
   final double progreso;
   final int faltaXp;
   final VoidCallback alCerrar;
+  final VoidCallback? alVolverAJugar;
+  final VoidCallback? alSalir;
 
   static const _tinta = Color(0xFF2A3358);
   static const _suave = Color(0xFF8B93A7);
@@ -158,9 +162,9 @@ class CrazycatResultadoDialog extends StatelessWidget {
                         const SizedBox(height: 12),
                         const _AvisoServidor(),
                         const SizedBox(height: 14),
-                        _BotonJugar(alCerrar: alCerrar),
+                        _BotonJugar(alCerrar: alVolverAJugar ?? alCerrar),
                         TextButton.icon(
-                          onPressed: alCerrar,
+                          onPressed: alSalir ?? alCerrar,
                           icon: const Icon(Icons.home_rounded, size: 18, color: _tinta),
                           label: const Text(
                             'Salir a la sala',

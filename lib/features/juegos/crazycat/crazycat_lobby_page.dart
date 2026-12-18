@@ -113,7 +113,12 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         return;
       }
       setState(() => _sala = sala);
-      _talVezJugar(sala);
+      await _cerrarSiLaPartidaYaAcabo();
+      if (!mounted || _saliendo || _abriendo) return;
+      final vigente = _sala;
+      if (vigente != null) {
+        _talVezJugar(vigente);
+      }
     } on ApiException {
       // El aviso de la sala vuelve a pedir la lista.
     }
@@ -154,6 +159,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
             context.pop();
             return;
           }
+          _cerrarSiLaPartidaYaAcabo();
           _talVezJugar(sala);
         },
       },
@@ -189,6 +195,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         .then((_) async {
           _abriendo = false;
           _esperarNuevaPartida = true;
+          await BgmController.callar();
           if (!mounted) {
             return;
           }
@@ -203,8 +210,58 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
           if (!mounted) {
             return;
           }
+          await _cerrarSiLaPartidaYaAcabo();
+          if (!mounted) {
+            return;
+          }
           await _recargarTrasPartida();
         });
+  }
+
+  /// El invitado puede volver antes de que el anfitrión cierre. Si el
+  /// servidor ya tiene el fin, se pasa la sala a espera para poder jugar otra.
+  Future<void> _cerrarSiLaPartidaYaAcabo() async {
+    final sala = _sala;
+    if (!_esperarNuevaPartida ||
+        sala == null ||
+        !sala.enJuego ||
+        sala.miSlot == null ||
+        _saliendo) {
+      return;
+    }
+    try {
+      final api = context.read<SessionController>().api;
+      final datos = await api.sincronizarCrazycat(widget.salaId);
+      if (!mounted || _saliendo) {
+        return;
+      }
+      if (!datos.enJuego) {
+        return;
+      }
+      if (datos.estado?['phase']?.toString() != 'gameOver') {
+        return;
+      }
+      final cerrada = await api.terminarPartidaCrazycat(widget.salaId);
+      if (!mounted) {
+        return;
+      }
+      final sigoDentro = cerrada.miSlot != null ||
+          cerrada.participantes.any(
+            (persona) =>
+                persona.usuarioId ==
+                context.read<SessionController>().usuario?.id,
+          );
+      if (!sigoDentro) {
+        final reentrada = await api.unirseSalaCrazycat(widget.salaId);
+        if (mounted) {
+          setState(() => _sala = reentrada);
+        }
+        return;
+      }
+      setState(() => _sala = cerrada);
+    } on ApiException {
+      // El siguiente pulso lo reintenta.
+    }
   }
 
   Future<void> _recargarTrasPartida() async {
@@ -228,7 +285,14 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         _error = null;
         _cargando = false;
       });
-      _talVezJugar(sala);
+      await _cerrarSiLaPartidaYaAcabo();
+      if (!mounted) {
+        return;
+      }
+      final vigente = _sala;
+      if (vigente != null) {
+        _talVezJugar(vigente);
+      }
     } on ApiException catch (error) {
       if (!mounted) {
         return;
@@ -357,9 +421,23 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
     }
   }
 
-  Future<void> _elegirMobile(String mobile) async {
+  bool _yoCoraza(SalaCrazycat sala) {
+    final yo = context.read<SessionController>().usuario?.id;
+    for (final item in sala.participantes) {
+      if (item.usuarioId == yo) {
+        return item.coraza;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _elegirMobile(String mobile, {bool? coraza}) async {
     try {
-      final sala = await context.read<SessionController>().api.mobileSalaCrazycat(widget.salaId, mobile);
+      final sala = await context.read<SessionController>().api.mobileSalaCrazycat(
+        widget.salaId,
+        mobile,
+        coraza: coraza,
+      );
       if (mounted) {
         setState(() => _sala = sala);
       }
@@ -510,6 +588,9 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
     }
 
     final sala = _sala!;
+    // Tras volver de una partida el servidor puede seguir un momento en
+    // en_juego. Si se oculta la sala, el segundo jugador se queda sin botones.
+    final enEspera = sala.esperando || _esperarNuevaPartida;
     final naranjas = sala.delEquipo(0);
     final azules = sala.delEquipo(1);
     final puedeIniciar =
@@ -541,7 +622,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  sala.esperando ? 'Esperando...' : sala.estado,
+                  enEspera ? 'Esperando...' : sala.estado,
                   overflow: TextOverflow.ellipsis,
                   style: _estiloDato,
                 ),
@@ -581,7 +662,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
           ],
         ),
         const SizedBox(height: Espacio.lg),
-        if (sala.esperando) ...[
+        if (enEspera) ...[
           Row(
             children: [
               Expanded(
@@ -713,7 +794,7 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                RetratoMobile(id: _miMobile(sala)),
+                RetratoMobile(id: _miMobile(sala), coraza: _yoCoraza(sala)),
                 const SizedBox(height: 8),
                 Text(
                   CatalogoMobiles.de(_miMobile(sala)).nombre,
@@ -735,6 +816,11 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
                         elegida: _miMobile(sala) == mobile.id,
                         onTap: () => _elegirMobile(mobile.id),
                       ),
+                    _Pastilla(
+                      texto: _yoCoraza(sala) ? 'Con coraza' : 'Sin coraza',
+                      elegida: _yoCoraza(sala),
+                      onTap: () => _elegirMobile(_miMobile(sala), coraza: !_yoCoraza(sala)),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
