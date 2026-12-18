@@ -85,7 +85,7 @@ class SignalRTiempoReal {
     _hub = null;
     if (hub == null) return;
     try {
-      await hub.stop();
+      await hub.stop().timeout(const Duration(milliseconds: 800));
     } catch (_) {}
   }
 

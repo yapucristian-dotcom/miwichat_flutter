@@ -287,7 +287,9 @@ class ReverbService {
   }
 
   Future<void> cerrar() async {
-    await _dotnet.cerrar();
+    try {
+      await _dotnet.cerrar().timeout(const Duration(milliseconds: 800));
+    } catch (_) {}
     _reintento?.cancel();
     _reintento = null;
     _subVida?.cancel();

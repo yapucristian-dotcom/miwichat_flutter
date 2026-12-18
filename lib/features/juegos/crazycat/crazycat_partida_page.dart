@@ -362,7 +362,11 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       final vista = _session;
       final estado = datos.estado;
       if (!_soyAnfitrion && estado != null && vista is SnapshotGameSession) {
-        vista.ingestSnapshot(estado);
+        try {
+          vista.ingestSnapshot(estado);
+        } catch (_) {
+          // Un paquete roto no puede dejar al invitado sin el siguiente.
+        }
       }
       _aplicarAcciones(datos.acciones);
     } on ApiException catch (error) {
@@ -560,48 +564,74 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
 
   Future<void> _cerrarPorSalaCerrada() async {
     if (_cerrado) {
+      _pedirPop();
       return;
     }
-    _cerrado = true;
-    _reloj?.cancel();
-    _reloj = null;
-    if (!mounted) {
-      return;
+    _marcarSalida();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('La sala se cerro.')),
+      );
     }
-    await BgmController.callar();
-    await _reverb.cerrar();
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('La sala se cerro.')),
-    );
     _pedirPop();
+    unawaited(_limpiarTrasSalir(avisarServidor: false));
   }
 
   Future<void> _volverAlLobby({bool? avisarServidor}) async {
     if (_cerrado) {
+      _pedirPop();
       return;
     }
+    _marcarSalida();
+    // El anfitrión cierra siempre. El invitado solo cierra si el servidor
+    // ya guardó el fin: si llama antes, el servidor lo saca de la sala.
+    final partidaTerminada = _session.state.phase == TurnPhase.gameOver;
+    final avisar = avisarServidor ?? (_soyAnfitrion || partidaTerminada);
+    // La ruta se cierra ya. Si la red o el audio se cuelgan, el invitado
+    // no puede quedarse dentro con los botones muertos.
+    _pedirPop();
+    unawaited(
+      _limpiarTrasSalir(
+        avisarServidor: avisar,
+        soloSiElServidorYaTermino: !_soyAnfitrion,
+      ),
+    );
+  }
+
+  void _marcarSalida() {
     _cerrado = true;
     _reloj?.cancel();
     _reloj = null;
     _volverTrasGanador?.cancel();
     _volverTrasGanador = null;
+    _cerrarDialogoResultado();
+  }
+
+  void _cerrarDialogoResultado() {
     final dialogo = _dialogoResultado;
     _dialogoResultado = null;
     if (dialogo != null && dialogo.mounted) {
       Navigator.of(dialogo).pop();
     }
-    // El anfitrión cierra siempre. El invitado solo cierra si el servidor
-    // ya guardó el fin: si llama antes, el servidor lo saca de la sala.
-    final partidaTerminada = _session.state.phase == TurnPhase.gameOver;
-    if (avisarServidor ?? (_soyAnfitrion || partidaTerminada)) {
-      await _cerrarPartidaEnServidor(soloSiElServidorYaTermino: !_soyAnfitrion);
+  }
+
+  Future<void> _limpiarTrasSalir({
+    required bool avisarServidor,
+    bool soloSiElServidorYaTermino = false,
+  }) async {
+    if (avisarServidor) {
+      try {
+        await _cerrarPartidaEnServidor(
+          soloSiElServidorYaTermino: soloSiElServidorYaTermino,
+        ).timeout(const Duration(seconds: 4));
+      } catch (_) {}
     }
-    await BgmController.callar();
-    await _reverb.cerrar();
-    _pedirPop();
+    try {
+      await BgmController.callar().timeout(const Duration(milliseconds: 800));
+    } catch (_) {}
+    try {
+      await _reverb.cerrar().timeout(const Duration(milliseconds: 800));
+    } catch (_) {}
   }
 
   Future<void> _cerrarPartidaEnServidor({
@@ -638,6 +668,7 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       if (!mounted) {
         return;
       }
+      _cerrarDialogoResultado();
       final nav = Navigator.of(context);
       if (nav.canPop()) {
         nav.pop();
@@ -655,20 +686,24 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
 
   Future<void> _salirPorUsuario() async {
     if (_cerrado) {
+      _pedirPop();
       return;
     }
-    _cerrado = true;
-    _reloj?.cancel();
-    _reloj = null;
-    _volverTrasGanador?.cancel();
-    _volverTrasGanador = null;
-    try {
-      await _api.salirSalaCrazycat(widget.sala.id);
-    } catch (_) {
-    }
-    await BgmController.callar();
-    await _reverb.cerrar();
+    _marcarSalida();
     _pedirPop();
+    unawaited(() async {
+      try {
+        await _api
+            .salirSalaCrazycat(widget.sala.id)
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+      try {
+        await BgmController.callar().timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+      try {
+        await _reverb.cerrar().timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+    }());
   }
 
   void _recibirEstadoPorSocket(Map<String, dynamic> data) {
@@ -678,7 +713,11 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     _ultimoSnapshotSocket = DateTime.now();
     final vista = _session;
     if (vista is SnapshotGameSession) {
-      vista.ingestSnapshot(data);
+      try {
+        vista.ingestSnapshot(data);
+      } catch (_) {
+        // Un paquete roto no puede dejar al invitado sin el siguiente.
+      }
     }
   }
 
@@ -742,7 +781,11 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     return PopScope(
       canPop: _cerrarRutaPermitido,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || _cerrado) {
+        if (didPop) {
+          return;
+        }
+        if (_cerrado) {
+          _pedirPop();
           return;
         }
         _alSalir();

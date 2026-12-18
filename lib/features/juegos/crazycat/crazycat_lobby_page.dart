@@ -195,7 +195,11 @@ class _CrazycatLobbyPageState extends State<CrazycatLobbyPage> {
         .then((_) async {
           _abriendo = false;
           _esperarNuevaPartida = true;
-          await BgmController.callar();
+          try {
+            await BgmController.callar().timeout(
+              const Duration(milliseconds: 800),
+            );
+          } catch (_) {}
           if (!mounted) {
             return;
           }
