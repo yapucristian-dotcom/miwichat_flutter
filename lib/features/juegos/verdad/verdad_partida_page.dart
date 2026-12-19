@@ -13,6 +13,7 @@ import 'package:miwichat_flutter/core/theme/aero.dart';
 import 'package:miwichat_flutter/core/widgets/aero_fondo.dart';
 import 'package:miwichat_flutter/core/widgets/app_states.dart';
 import 'package:miwichat_flutter/core/widgets/user_avatar.dart';
+import 'package:miwichat_flutter/features/juegos/verdad/verdad_foto.dart';
 import 'package:miwichat_flutter/features/juegos/verdad/verdad_models.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -165,15 +166,25 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
         requestFullMetadata: false,
       );
       if (archivo == null || !mounted) return;
-      await _enviarArchivo(archivo.path, nombre: archivo.name);
+      final lista = await prepararFotoVerdad(archivo.path);
+      if (!mounted) return;
+      await _enviarArchivo(lista.ruta, nombre: lista.nombre);
     } on PlatformException catch (error) {
       if (error.code == 'camera_access_denied' || error.code == 'photo_access_denied') {
         _aviso('Activa el permiso de cámara o fotos para poder responder el reto.');
         return;
       }
-      _aviso('No se pudo tomar la foto.');
+      _aviso(
+        origen == ImageSource.gallery
+            ? 'No se pudo abrir la galería.'
+            : 'No se pudo tomar la foto.',
+      );
     } catch (_) {
-      _aviso('No se pudo tomar la foto.');
+      _aviso(
+        origen == ImageSource.gallery
+            ? 'No se pudo usar esa foto de la galería. Prueba con otra.'
+            : 'No se pudo tomar la foto.',
+      );
     }
   }
 
@@ -189,7 +200,9 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
         _aviso('No se pudo recuperar la foto. Tómala otra vez.');
         return;
       }
-      await _enviarArchivo(archivo.path, nombre: archivo.name);
+      final lista = await prepararFotoVerdad(archivo.path);
+      if (!mounted) return;
+      await _enviarArchivo(lista.ruta, nombre: lista.nombre);
     } catch (_) {}
   }
 
@@ -816,22 +829,10 @@ class _VerdadPartidaPageState extends State<VerdadPartidaPage> {
 
   Widget _controles(CartaVerdad carta) {
     if (carta.esFoto) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const _AvisoMedio(icono: Icons.photo_camera_outlined, texto: 'Toma o elige una foto'),
-          const SizedBox(height: 10),
-          _botonNaranja(
-            texto: 'Tomar tu respuesta',
-            icono: Icons.photo_camera_outlined,
-            onPressed: _ocupado ? null : () => _foto(ImageSource.camera),
-          ),
-          TextButton(
-            onPressed: _ocupado ? null : () => _foto(ImageSource.gallery),
-            child: const Text('Galería'),
-          ),
-        ],
+      return BarraFotoVerdad(
+        ocupado: _ocupado,
+        onCamara: () => _foto(ImageSource.camera),
+        onGaleria: () => _foto(ImageSource.gallery),
       );
     }
     if (carta.esVideo) {
@@ -1472,6 +1473,72 @@ class _Medalla extends StatelessWidget {
         padding: const EdgeInsets.all(6),
         child: Icon(icono, color: color, size: 18),
       ),
+    );
+  }
+}
+
+/// Cámara y galería para un reto de foto. La galería tiene el mismo peso
+/// visual que tomar la foto, para que se pueda responder con cualquiera.
+class BarraFotoVerdad extends StatelessWidget {
+  const BarraFotoVerdad({
+    super.key,
+    required this.ocupado,
+    required this.onCamara,
+    required this.onGaleria,
+  });
+
+  final bool ocupado;
+  final VoidCallback onCamara;
+  final VoidCallback onGaleria;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _AvisoMedio(icono: Icons.photo_camera_outlined, texto: 'Toma o elige una foto'),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 52,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(99),
+              gradient: ocupado ? null : Aero.degradadoBoton,
+              color: ocupado ? Aero.reposo : null,
+            ),
+            child: TextButton.icon(
+              onPressed: ocupado ? null : onCamara,
+              icon: const Icon(Icons.photo_camera_outlined, color: Colors.white, size: 18),
+              label: const Text(
+                'Tomar tu respuesta',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: ocupado ? null : onGaleria,
+            icon: const Icon(Icons.photo_library_outlined, size: 18),
+            label: const Text(
+              'Elegir de la galería',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Aero.naranjaRico,
+              side: const BorderSide(color: Color(0xFFF58B56), width: 1.4),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

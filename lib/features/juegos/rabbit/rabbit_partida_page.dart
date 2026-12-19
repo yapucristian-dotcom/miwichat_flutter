@@ -36,6 +36,8 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
   int _despuesId = 0;
   final _seqPorSlot = <int, int>{};
   DateTime _ultimoHttp = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _ultimoSocket = DateTime.fromMillisecondsSinceEpoch(0);
+  int _revMascara = -1;
 
   @override
   void initState() {
@@ -203,7 +205,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
   }
 
   void _aplicarSnapshot(Map<String, dynamic> json) {
-    if (json['mascara'] is! String) {
+    if (json['jugadores'] is! List) {
       return;
     }
     final sesion = _sesion;
@@ -212,14 +214,41 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
   }
 
+  int _hashMascara() {
+    var hash = 2166136261;
+    for (final celda in _sesion.state.mascara.celdas) {
+      hash ^= celda;
+      hash = (hash * 16777619) & 0x7fffffff;
+    }
+    return hash;
+  }
+
+  Map<String, dynamic> _estadoSocket() {
+    final json = Map<String, dynamic>.from(_sesion.state.toJson());
+    final rev = _hashMascara();
+    json['mascara_rev'] = rev;
+    if (rev == _revMascara) {
+      json.remove('mascara');
+    } else {
+      _revMascara = rev;
+    }
+    return json;
+  }
+
+  Duration get _intervaloHttp =>
+      _reverb.suscrito ? const Duration(milliseconds: 750) : const Duration(milliseconds: 80);
+
   Future<void> _cicloRed() async {
     if (_cerrado || _saliendo) {
       return;
     }
     if (_soyAnfitrion) {
-      _reverb.emitir('estado', {'estado': _sesion.state.toJson()});
       final ahora = DateTime.now();
-      if (_publicando || ahora.difference(_ultimoHttp) < const Duration(milliseconds: 80)) {
+      if (ahora.difference(_ultimoSocket) >= const Duration(milliseconds: 60)) {
+        _ultimoSocket = ahora;
+        _reverb.emitir('estado', {'estado': _estadoSocket()});
+      }
+      if (_publicando || ahora.difference(_ultimoHttp) < _intervaloHttp) {
         return;
       }
       _publicando = true;
@@ -245,7 +274,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
       return;
     }
     final ahora = DateTime.now();
-    if (ahora.difference(_ultimoHttp) < const Duration(milliseconds: 80)) {
+    if (ahora.difference(_ultimoHttp) < _intervaloHttp) {
       return;
     }
     _sincronizando = true;
@@ -294,7 +323,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
     _finPublicado = true;
     try {
-      _reverb.emitir('estado', {'estado': _sesion.state.toJson()});
+      _reverb.emitir('estado', {'estado': _estadoSocket()});
       await _api.estadoRabbit(
         widget.sala.id,
         _sesion.state.toJson(),

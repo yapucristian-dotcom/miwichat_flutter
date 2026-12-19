@@ -97,6 +97,12 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
   /// Anfitrion: ultimo eco de cada invitado que ha dado senales por el socket.
   final Map<int, DateTime> _ecoPorUsuario = {};
 
+  /// Último move/aim propio, para el respaldo HTTP cuando el socket ya va bien.
+  Map<String, dynamic>? _ultimoMoveHttp;
+  Map<String, dynamic>? _ultimoAimHttp;
+  bool _moveHttpPendiente = false;
+  bool _aimHttpPendiente = false;
+
   /// Anfitrion: el servidor dice que algun invitado va sin websocket.
   bool _invitadoSinSocket = false;
   final _grabadora = AudioRecorder();
@@ -227,23 +233,18 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       final visto = _ultimoSnapshotSocket;
       return visto != null && ahora.difference(visto) < _margenSocket;
     }
-    // Hasta que cada rival haya saludado, el HTTP va rápido. Si damos el
-    // socket por bueno con la lista vacía, quien acaba de entrar solo recibe
-    // un estado por segundo y su gato camina a saltos.
-    final otros = [
-      for (final persona in widget.sala.participantes)
-        if (persona.usuarioId != _yoId) persona.usuarioId,
-    ];
-    if (otros.isEmpty) {
-      return true;
+    // El socket del anfitrión vale si está suscrito y algún invitado ya dio
+    // señales. No hace falta el eco fresco de cada rival: si uno se atrasa,
+    // el HTTP de 1 s y el aviso `sinSocket` cubren el hueco.
+    if (_ecoPorUsuario.isEmpty) {
+      return false;
     }
-    for (final id in otros) {
-      final visto = _ecoPorUsuario[id];
-      if (visto == null || ahora.difference(visto) >= _margenSocket) {
-        return false;
+    for (final visto in _ecoPorUsuario.values) {
+      if (ahora.difference(visto) < _margenSocket) {
+        return true;
       }
     }
-    return true;
+    return false;
   }
 
   Duration get _cadenciaHttp {
@@ -309,6 +310,9 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     }
     if (ahora.difference(_ultimoHttp) >= _cadenciaHttp) {
       _ultimoHttp = ahora;
+      if (!_soyAnfitrion) {
+        _respaldarMoveAim();
+      }
       // El anfitrion recibe las acciones dentro de la respuesta a su propio
       // latido, asi que no tiene que sondear ademas.
       if (_soyAnfitrion) {
@@ -446,16 +450,41 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     // atrasaba el disparo detras de una cola de HTTP de varios segundos.
     if (tipo == 'move' || tipo == 'aim') {
       _buzon.removeWhere((item) => item['tipo'] == tipo);
+      if (tipo == 'move') {
+        _ultimoMoveHttp = datos;
+        _moveHttpPendiente = true;
+      } else {
+        _ultimoAimHttp = datos;
+        _aimHttpPendiente = true;
+      }
+      // Con el socket vivo, el HTTP solo respalda el último valor.
+      if (_socketVivo) {
+        return;
+      }
     }
     if (_buzon.length >= 12) {
       _buzon.removeAt(0);
     }
     if (tipo == 'fire' || tipo == 'say') {
+      _respaldarMoveAim();
       _buzon.insert(0, datos);
     } else {
       _buzon.add(datos);
     }
     _vaciarBuzon();
+  }
+
+  void _respaldarMoveAim() {
+    if (_moveHttpPendiente && _ultimoMoveHttp != null) {
+      _buzon.removeWhere((item) => item['tipo'] == 'move');
+      _buzon.add(_ultimoMoveHttp!);
+      _moveHttpPendiente = false;
+    }
+    if (_aimHttpPendiente && _ultimoAimHttp != null) {
+      _buzon.removeWhere((item) => item['tipo'] == 'aim');
+      _buzon.add(_ultimoAimHttp!);
+      _aimHttpPendiente = false;
+    }
   }
 
   /// Las acciones se mandan en orden y se reintentan: perder un chat porque
