@@ -72,7 +72,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
     _sesion.addListener(_alCambiar);
     _escuchar();
-    _red = Timer.periodic(const Duration(milliseconds: 50), (_) => _cicloRed());
+    _red = Timer.periodic(const Duration(milliseconds: 33), (_) => _cicloRed());
     _sala = Timer.periodic(const Duration(seconds: 2), (_) => _mirarSala());
   }
 
@@ -219,7 +219,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     if (_soyAnfitrion) {
       _reverb.emitir('estado', {'estado': _sesion.state.toJson()});
       final ahora = DateTime.now();
-      if (_publicando || ahora.difference(_ultimoHttp) < const Duration(milliseconds: 120)) {
+      if (_publicando || ahora.difference(_ultimoHttp) < const Duration(milliseconds: 80)) {
         return;
       }
       _publicando = true;
@@ -245,7 +245,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
       return;
     }
     final ahora = DateTime.now();
-    if (ahora.difference(_ultimoHttp) < const Duration(milliseconds: 120)) {
+    if (ahora.difference(_ultimoHttp) < const Duration(milliseconds: 80)) {
       return;
     }
     _sincronizando = true;
