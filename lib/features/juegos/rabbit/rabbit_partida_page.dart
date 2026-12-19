@@ -32,8 +32,9 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
   bool _publicando = false;
   bool _sincronizando = false;
   bool _saliendo = false;
-  bool _terminando = false;
+  bool _finPublicado = false;
   int _despuesId = 0;
+  final _seqPorSlot = <int, int>{};
   DateTime _ultimoHttp = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
@@ -71,7 +72,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
     _sesion.addListener(_alCambiar);
     _escuchar();
-    _red = Timer.periodic(const Duration(milliseconds: 80), (_) => _cicloRed());
+    _red = Timer.periodic(const Duration(milliseconds: 50), (_) => _cicloRed());
     _sala = Timer.periodic(const Duration(seconds: 2), (_) => _mirarSala());
   }
 
@@ -87,9 +88,11 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
 
   void _alCambiar() {
     if (_soyAnfitrion && _sesion.state.fase != FasePartida.jugando) {
-      _cerrarPartida();
+      _publicarFin();
     }
   }
+
+  bool get _partidaTerminada => _sesion.state.fase != FasePartida.jugando;
 
   Future<void> _escuchar() async {
     final sesion = context.read<SessionController>();
@@ -112,7 +115,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
             return;
           }
           final sala = SalaRabbit.fromJson(asMap(crudo), yoId: _yoId);
-          if (!sala.enJuego) {
+          if (!sala.enJuego && !_partidaTerminada) {
             _volver();
           }
         },
@@ -126,6 +129,8 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
     final cuerpo = {
       'tipo': 'dir',
+      'usuario_id': _yoId,
+      'slot': _slotLocal,
       'direccion': event.direccion.name,
       'seq': event.seq,
     };
@@ -152,13 +157,34 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
 
   void _aplicarAccion(Map<String, dynamic> data) {
     final id = asInt(data['id']) ?? 0;
+    if (id > 0 && id <= _despuesId) {
+      return;
+    }
     if (id > _despuesId) {
       _despuesId = id;
     }
-    final slot = asInt(data['slot']);
+    final usuarioId = asInt(data['usuario_id']);
+    int? slot;
+    if (usuarioId != null) {
+      for (final participante in widget.sala.participantes) {
+        if (participante.usuarioId == usuarioId) {
+          slot = participante.slot;
+          break;
+        }
+      }
+    }
+    slot ??= asInt(data['slot']);
     final nombre = asString(data['direccion']);
     if (slot == null || nombre == null) {
       return;
+    }
+    final seq = asInt(data['seq']) ?? 0;
+    final visto = _seqPorSlot[slot] ?? 0;
+    if (seq > 0 && seq <= visto) {
+      return;
+    }
+    if (seq > visto) {
+      _seqPorSlot[slot] = seq;
     }
     final direccion = Direccion.values.firstWhere(
       (item) => item.name == nombre,
@@ -171,7 +197,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
       CambiarDireccion(
         slot: slot,
         direccion: direccion,
-        seq: asInt(data['seq']) ?? 0,
+        seq: seq,
       ),
     );
   }
@@ -193,7 +219,7 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     if (_soyAnfitrion) {
       _reverb.emitir('estado', {'estado': _sesion.state.toJson()});
       final ahora = DateTime.now();
-      if (_publicando || ahora.difference(_ultimoHttp) < const Duration(milliseconds: 250)) {
+      if (_publicando || ahora.difference(_ultimoHttp) < const Duration(milliseconds: 120)) {
         return;
       }
       _publicando = true;
@@ -219,14 +245,18 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
       return;
     }
     final ahora = DateTime.now();
-    if (ahora.difference(_ultimoHttp) < const Duration(milliseconds: 200)) {
+    if (ahora.difference(_ultimoHttp) < const Duration(milliseconds: 120)) {
       return;
     }
     _sincronizando = true;
     _ultimoHttp = ahora;
     try {
       final sync = await _api.sincronizarRabbit(widget.sala.id, despuesId: _despuesId);
-      if (!sync.enJuego || sync.terminada) {
+      if (sync.terminada) {
+        _volver();
+        return;
+      }
+      if (!sync.enJuego && !_partidaTerminada) {
         _volver();
         return;
       }
@@ -246,7 +276,11 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
     try {
       final sala = await _api.salaRabbit(widget.sala.id);
-      if (!sala.enJuego) {
+      if (sala.terminada) {
+        _volver();
+        return;
+      }
+      if (!sala.enJuego && !_partidaTerminada) {
         _volver();
       }
     } on ApiException {
@@ -254,20 +288,20 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
     }
   }
 
-  Future<void> _cerrarPartida() async {
-    if (!_soyAnfitrion || _saliendo || _terminando) {
+  Future<void> _publicarFin() async {
+    if (!_soyAnfitrion || _saliendo || _finPublicado) {
       return;
     }
-    _terminando = true;
+    _finPublicado = true;
     try {
+      _reverb.emitir('estado', {'estado': _sesion.state.toJson()});
       await _api.estadoRabbit(
         widget.sala.id,
         _sesion.state.toJson(),
         despuesId: _despuesId,
       );
-      await _api.terminarPartidaRabbit(widget.sala.id);
     } on ApiException {
-      // El botón de regresar vuelve a intentarlo.
+      _finPublicado = false;
     }
   }
 
@@ -276,8 +310,15 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
       return;
     }
     _saliendo = true;
-    if (_soyAnfitrion) {
+    if (_soyAnfitrion || _partidaTerminada) {
       try {
+        if (_soyAnfitrion && _partidaTerminada) {
+          await _api.estadoRabbit(
+            widget.sala.id,
+            _sesion.state.toJson(),
+            despuesId: _despuesId,
+          );
+        }
         await _api.terminarPartidaRabbit(widget.sala.id);
       } on ApiException {
         // La sala se refresca al volver.
@@ -291,15 +332,29 @@ class _RabbitPartidaPageState extends State<RabbitPartidaPage> {
       return;
     }
     _cerrado = true;
-    Navigator.of(context).pop();
+    final nav = Navigator.of(context);
+    final partida = ModalRoute.of(context);
+    if (partida != null) {
+      nav.popUntil((route) => route == partida);
+    }
+    if (nav.canPop()) {
+      nav.pop();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final nombres = List<String>.filled(4, '');
+    for (final participante in widget.sala.participantes) {
+      if (participante.slot >= 0 && participante.slot < nombres.length) {
+        nombres[participante.slot] = participante.nombreUsuario;
+      }
+    }
     return GameScreen(
       sesion: _sesion,
       comoPaquete: true,
       slotLocal: _slotLocal,
+      nombres: nombres,
       onSalir: _salir,
       textoSalir: 'Regresar a la sala',
     );
