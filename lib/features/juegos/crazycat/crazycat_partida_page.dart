@@ -169,6 +169,12 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
     }
     _musicaCallada = true;
     BgmController.callar();
+    // El invitado ya no necesita el reloj de 32 ms: el resultado está en
+    // pantalla y seguir sondeando deja la sala lenta al volver.
+    if (!_soyAnfitrion) {
+      _reloj?.cancel();
+      _reloj = null;
+    }
   }
 
   @override
@@ -668,8 +674,13 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
       if (!mounted) {
         return;
       }
-      _cerrarDialogoResultado();
       final nav = Navigator.of(context);
+      final partida = ModalRoute.of(context);
+      // Primero se quita el diálogo. Si solo se hace un pop, a veces se
+      // cierra la tarjeta y la partida sigue viva debajo, pintando el mapa.
+      if (partida != null) {
+        nav.popUntil((route) => route == partida);
+      }
       if (nav.canPop()) {
         nav.pop();
       }
@@ -861,8 +872,6 @@ class _CrazycatPartidaPageState extends State<CrazycatPartidaPage> {
           progreso: resto / 100,
           faltaXp: resto == 0 ? 100 : 100 - resto,
           alCerrar: _volverAlLobby,
-          alVolverAJugar: _volverAlLobby,
-          alSalir: _volverAlLobby,
           filas: [
             for (final jugador in ordenados)
               FilaResultado(

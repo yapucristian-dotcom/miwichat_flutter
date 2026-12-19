@@ -7,11 +7,11 @@ import 'package:miwichat_flutter/core/models/models.dart';
 import 'package:miwichat_flutter/core/realtime/reverb_service.dart';
 import 'package:miwichat_flutter/core/session/session_controller.dart';
 import 'package:miwichat_flutter/core/theme/aero.dart';
-import 'package:miwichat_flutter/core/widgets/aero_fondo.dart';
 import 'package:miwichat_flutter/core/widgets/app_form.dart';
 import 'package:miwichat_flutter/core/widgets/app_states.dart';
+import 'package:miwichat_flutter/core/widgets/user_avatar.dart';
+import 'package:miwichat_flutter/features/juegos/insignia_juego.dart';
 import 'package:miwichat_flutter/features/juegos/invitar_amigos_sala.dart';
-import 'package:miwichat_flutter/features/juegos/piezas_juego.dart';
 import 'package:miwichat_flutter/features/juegos/relampago/relampago_models.dart';
 import 'package:miwichat_flutter/features/juegos/relampago/relampago_partida_page.dart';
 import 'package:provider/provider.dart';
@@ -346,20 +346,8 @@ class _RelampagoLobbyPageState extends State<RelampagoLobbyPage> {
         _salir();
       },
       child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: Text(_sala?.nombre ?? 'Sala relámpago'),
-        actions: [
-          if (_sala != null && _sala!.soyAnfitrion && _sala!.esperando)
-            IconButton(
-              tooltip: 'Invitar amigos',
-              onPressed: _invitar,
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-            ),
-          TextButton(onPressed: _salir, child: const Text('Salir')),
-        ],
-      ),
-      body: _cuerpo(),
+        backgroundColor: Colors.transparent,
+        body: SafeArea(child: _cuerpo()),
       ),
     );
   }
@@ -378,165 +366,798 @@ class _RelampagoLobbyPageState extends State<RelampagoLobbyPage> {
     }
 
     final sala = _sala!;
-    final puedeIniciar = sala.soyAnfitrion && sala.esperando && sala.jugadores >= 2;
     final perfil = context.read<SessionController>().usuario;
+    final puedeConfigurar = sala.soyAnfitrion && sala.esperando;
+    return RelampagoLobbyVista(
+      sala: sala,
+      onSalir: _salir,
+      onInvitar: puedeConfigurar ? _invitar : null,
+      onGeneral: puedeConfigurar ? () => _configurar(modo: 'general') : null,
+      onIdioma: puedeConfigurar
+          ? () => _configurar(
+                modo: 'idioma',
+                idiomaId: sala.idioma?.id ??
+                    perfil?.idiomas.where((item) => item.esPrincipal).firstOrNull?.id ??
+                    perfil?.idiomas.firstOrNull?.id,
+              )
+          : null,
+      onPais: puedeConfigurar
+          ? () => _configurar(
+                modo: 'pais',
+                paisId: sala.pais?.id ?? perfil?.perfil.pais?.id,
+              )
+          : null,
+      onElegirIdioma: puedeConfigurar ? _elegirIdioma : null,
+      onElegirPais: puedeConfigurar ? _elegirPais : null,
+      onIniciar: sala.soyAnfitrion && sala.esperando && sala.jugadores >= 2
+          ? _iniciar
+          : null,
+    );
+  }
+}
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        Espacio.base,
-        Espacio.sm,
-        Espacio.base,
-        Espacio.lg,
-      ),
+/// Sala de espera de Preguntas relámpago.
+class RelampagoLobbyVista extends StatelessWidget {
+  const RelampagoLobbyVista({
+    super.key,
+    required this.sala,
+    required this.onSalir,
+    this.onInvitar,
+    this.onGeneral,
+    this.onIdioma,
+    this.onPais,
+    this.onElegirIdioma,
+    this.onElegirPais,
+    this.onIniciar,
+  });
+
+  final SalaRelampago sala;
+  final VoidCallback onSalir;
+  final VoidCallback? onInvitar;
+  final VoidCallback? onGeneral;
+  final VoidCallback? onIdioma;
+  final VoidCallback? onPais;
+  final VoidCallback? onElegirIdioma;
+  final VoidCallback? onElegirPais;
+  final VoidCallback? onIniciar;
+
+  @override
+  Widget build(BuildContext context) {
+    final puedeIniciar = onIniciar != null;
+    return Column(
       children: [
-        Cristal(
-          child: Column(
+        _CabeceraLobby(
+          nombre: sala.nombre,
+          onSalir: onSalir,
+          onInvitar: onInvitar,
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              Text(
-                sala.nombre,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge,
+              _TarjetaLobby(
+                padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 78, height: 72, child: _GatosSala()),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sala.nombre,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF2C3A6B),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 22,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Sala #${sala.id} · ${sala.jugadores} jugadores',
+                            style: const TextStyle(
+                              color: Color(0xFF5B4B8A),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          if (sala.esperando) ...[
+                            const SizedBox(height: 4),
+                            const Row(
+                              children: [
+                                Icon(Icons.circle, size: 8, color: Color(0xFF22A06B)),
+                                SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Esperando a más jugadores...',
+                                    style: TextStyle(
+                                      color: Color(0xFF5B4B8A),
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const _Huellas(),
+                  ],
+                ),
               ),
-              const SizedBox(height: Espacio.xs),
+              const SizedBox(height: 16),
+              const Row(
+                children: [
+                  Icon(Icons.help_rounded, color: Color(0xFF3D8BFF), size: 22),
+                  SizedBox(width: 8),
+                  Text(
+                    'Modo de preguntas',
+                    style: TextStyle(
+                      color: Color(0xFF2C3A6B),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
               Text(
-                'Sala #${sala.id} · ${sala.jugadores} jugadores',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
+                sala.soyAnfitrion
+                    ? 'Elige antes de iniciar: generales, de un idioma o del país del perfil.'
+                    : 'El anfitrión elige el tipo de preguntas.',
+                style: const TextStyle(color: Color(0xFF5B4B8A), fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _PastillaModo(
+                      texto: 'General',
+                      icono: Icons.star_rounded,
+                      elegida: sala.modo == 'general',
+                      onTap: onGeneral,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _PastillaModo(
+                      texto: 'Idioma',
+                      icono: Icons.language_rounded,
+                      elegida: sala.modo == 'idioma',
+                      onTap: onIdioma,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _PastillaModo(
+                      texto: 'País',
+                      icono: Icons.flag_rounded,
+                      elegida: sala.modo == 'pais',
+                      onTap: onPais,
+                    ),
+                  ),
+                ],
+              ),
+              if (sala.modo == 'idioma') ...[
+                const SizedBox(height: 8),
+                _BotonDetalle(
+                  icono: Icons.language_rounded,
+                  texto: sala.idioma?.nombre ?? 'Elegir idioma',
+                  onTap: onElegirIdioma,
+                ),
+              ],
+              if (sala.modo == 'pais') ...[
+                const SizedBox(height: 8),
+                _BotonDetalle(
+                  icono: Icons.public_rounded,
+                  texto: sala.pais == null
+                      ? 'Elegir país'
+                      : '${sala.pais!.emoji ?? ''} ${sala.pais!.nombre}'.trim(),
+                  onTap: onElegirPais,
+                ),
+              ],
+              const SizedBox(height: 16),
+              _TarjetaLobby(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.groups_rounded, color: Color(0xFF5B4B8A), size: 22),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Jugadores (${sala.participantes.length}/8)',
+                          style: const TextStyle(
+                            color: Color(0xFF2C3A6B),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    for (final miembro in sala.participantes)
+                      _FilaJugador(miembro: miembro),
+                  ],
+                ),
               ),
               if (sala.esperando) ...[
-                const SizedBox(height: Espacio.sm),
+                const SizedBox(height: 16),
+                if (sala.soyAnfitrion) ...[
+                  _BotonAncho(
+                    texto: 'Invitar amigos',
+                    icono: Icons.person_add_alt_1_rounded,
+                    colores: const [Color(0xFF5BA8FF), Color(0xFF2F7BFF)],
+                    onPressed: onInvitar,
+                    flecha: true,
+                  ),
+                  const SizedBox(height: 10),
+                  _BotonAncho(
+                    texto: 'Iniciar partida',
+                    icono: Icons.play_arrow_rounded,
+                    colores: const [Color(0xFFFFB15A), Color(0xFFF58B56)],
+                    onPressed: onIniciar,
+                  ),
+                  const SizedBox(height: 12),
+                  _AvisoLobby(
+                    texto: puedeIniciar
+                        ? 'Se jugarán 10 preguntas. El primero que acierte se lleva el punto.'
+                        : 'Falta al menos otra persona para iniciar.',
+                  ),
+                ] else
+                  const _AvisoLobby(
+                    texto: 'Espera a que quien creó la sala inicie la partida.',
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CabeceraLobby extends StatelessWidget {
+  const _CabeceraLobby({
+    required this.nombre,
+    required this.onSalir,
+    required this.onInvitar,
+  });
+
+  final String nombre;
+  final VoidCallback onSalir;
+  final VoidCallback? onInvitar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Row(
+        children: [
+          _CirculoLobby(
+            tooltip: 'Volver',
+            onPressed: onSalir,
+            icono: Icons.arrow_back_rounded,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              nombre,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFF2C3A6B),
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const _RayosLobby(),
+          const SizedBox(width: 6),
+          if (onInvitar != null) ...[
+            _CirculoLobby(
+              tooltip: 'Invitar amigos',
+              onPressed: onInvitar!,
+              icono: Icons.person_add_alt_1_rounded,
+              color: const Color(0xFF5B4B8A),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Material(
+            color: const Color(0xFFFFE0C8),
+            borderRadius: BorderRadius.circular(99),
+            child: InkWell(
+              onTap: onSalir,
+              borderRadius: BorderRadius.circular(99),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  'Salir',
+                  style: TextStyle(
+                    color: Aero.naranjaRico,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CirculoLobby extends StatelessWidget {
+  const _CirculoLobby({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icono,
+    this.color = Aero.tinta,
+  });
+
+  final String tooltip;
+  final VoidCallback onPressed;
+  final IconData icono;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white,
+        shape: const CircleBorder(),
+        elevation: 1,
+        shadowColor: Aero.sombra,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Icon(icono, color: color),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TarjetaLobby extends StatelessWidget {
+  const _TarjetaLobby({required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xF2FFF8F4),
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: padding ?? const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _PastillaModo extends StatelessWidget {
+  const _PastillaModo({
+    required this.texto,
+    required this.icono,
+    required this.elegida,
+    required this.onTap,
+  });
+
+  final String texto;
+  final IconData icono;
+  final bool elegida;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: elegida ? const Color(0xFFF58B56) : Colors.white,
+      borderRadius: BorderRadius.circular(99),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(99),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (elegida) ...[
+                const Icon(Icons.check_rounded, size: 16, color: Colors.white),
+                const SizedBox(width: 2),
+              ],
+              Icon(
+                icono,
+                size: 16,
+                color: elegida ? Colors.white : const Color(0xFF5B4B8A),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  texto,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: elegida ? Colors.white : const Color(0xFF2C3A6B),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotonDetalle extends StatelessWidget {
+  const _BotonDetalle({
+    required this.icono,
+    required this.texto,
+    required this.onTap,
+  });
+
+  final IconData icono;
+  final String texto;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(99),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(99),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icono, size: 18, color: const Color(0xFF5B4B8A)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  texto,
+                  style: const TextStyle(
+                    color: Color(0xFF2C3A6B),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const Icon(Icons.expand_more_rounded, color: Color(0xFF5B4B8A)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaJugador extends StatelessWidget {
+  const _FilaJugador({required this.miembro});
+
+  final ParticipanteRelampago miembro;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          UserAvatar(
+            url: miembro.fotoPerfilUrl,
+            nombre: miembro.nombreUsuario,
+            radio: 22,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  'Esperando a más jugadores...',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
+                  miembro.nombreUsuario,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF2C3A6B),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    InsigniaJuego(codigo: miembro.insignia),
+                    if (miembro.esAnfitrion)
+                      const Text(
+                        'Anfitrión',
+                        style: TextStyle(
+                          color: Color(0xFFF58B56),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 10,
+            height: 10,
+            decoration: const BoxDecoration(
+              color: Color(0xFF22A06B),
+              shape: BoxShape.circle,
+            ),
+          ),
+          if (miembro.esAnfitrion) ...[
+            const SizedBox(width: 6),
+            const Icon(Icons.workspace_premium_rounded, color: Color(0xFFF5B942), size: 26),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BotonAncho extends StatelessWidget {
+  const _BotonAncho({
+    required this.texto,
+    required this.icono,
+    required this.colores,
+    required this.onPressed,
+    this.flecha = false,
+  });
+
+  final String texto;
+  final IconData icono;
+  final List<Color> colores;
+  final VoidCallback? onPressed;
+  final bool flecha;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 54,
+      width: double.infinity,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(99),
+          gradient: onPressed == null
+              ? null
+              : LinearGradient(colors: colores),
+          color: onPressed == null ? Aero.reposo : null,
+        ),
+        child: TextButton(
+          onPressed: onPressed,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icono, color: onPressed == null ? Aero.secundaria : Colors.white),
+              const SizedBox(width: 8),
+              Text(
+                texto,
+                style: TextStyle(
+                  color: onPressed == null ? Aero.secundaria : Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                ),
+              ),
+              if (flecha) ...[
+                const Spacer(),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: onPressed == null ? Aero.secundaria : Colors.white,
                 ),
               ],
             ],
           ),
         ),
-        const SizedBox(height: Espacio.base),
-        Text('Modo de preguntas', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: Espacio.sm),
-        Text(
-          sala.soyAnfitrion
-              ? 'Elige antes de iniciar: generales, de un idioma o del país del perfil.'
-              : 'El anfitrión elige el tipo de preguntas.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: Aero.secundaria),
-        ),
-        const SizedBox(height: Espacio.sm),
-        Wrap(
-          spacing: Espacio.sm,
-          runSpacing: Espacio.sm,
-          children: [
-            ChoiceChip(
-              label: const Text('General'),
-              selected: sala.modo == 'general',
-              onSelected: sala.soyAnfitrion && sala.esperando
-                  ? (_) => _configurar(modo: 'general')
-                  : null,
-            ),
-            ChoiceChip(
-              label: const Text('Idioma'),
-              selected: sala.modo == 'idioma',
-              onSelected: sala.soyAnfitrion && sala.esperando
-                  ? (_) => _configurar(
-                        modo: 'idioma',
-                        idiomaId: sala.idioma?.id ??
-                            perfil?.idiomas.where((item) => item.esPrincipal).firstOrNull?.id ??
-                            perfil?.idiomas.firstOrNull?.id,
-                      )
-                  : null,
-            ),
-            ChoiceChip(
-              label: const Text('País'),
-              selected: sala.modo == 'pais',
-              onSelected: sala.soyAnfitrion && sala.esperando
-                  ? (_) => _configurar(
-                        modo: 'pais',
-                        paisId: sala.pais?.id ?? perfil?.perfil.pais?.id,
-                      )
-                  : null,
-            ),
-          ],
-        ),
-        if (sala.modo == 'idioma') ...[
-          const SizedBox(height: Espacio.sm),
-          OutlinedButton.icon(
-            onPressed: sala.soyAnfitrion && sala.esperando ? _elegirIdioma : null,
-            icon: const Icon(Icons.language),
-            label: Text(sala.idioma?.nombre ?? 'Elegir idioma'),
-          ),
-        ],
-        if (sala.modo == 'pais') ...[
-          const SizedBox(height: Espacio.sm),
-          OutlinedButton.icon(
-            onPressed: sala.soyAnfitrion && sala.esperando ? _elegirPais : null,
-            icon: const Icon(Icons.public),
-            label: Text(
-              sala.pais == null
-                  ? 'Elegir país'
-                  : '${sala.pais!.emoji ?? ''} ${sala.pais!.nombre}'.trim(),
-            ),
-          ),
-        ],
-        const SizedBox(height: Espacio.lg),
-        Cristal(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Jugadores (${sala.participantes.length}/8)',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: Espacio.sm),
-              for (final miembro in sala.participantes)
-                FilaJugadorSala(
-                  nombre: miembro.nombreUsuario,
-                  fotoUrl: miembro.fotoPerfilUrl,
-                  insignia: miembro.insignia,
-                  esAnfitrion: miembro.esAnfitrion,
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: Espacio.lg),
-        if (sala.esperando) ...[
-          if (sala.soyAnfitrion) ...[
-            FilledButton.icon(
-              onPressed: _invitar,
-              icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Invitar amigos'),
-            ),
-            const SizedBox(height: Espacio.sm),
-            puedeIniciar
-                ? FilledButton(
-                    onPressed: _iniciar,
-                    child: const Text('Iniciar partida'),
-                  )
-                : OutlinedButton(
-                    onPressed: null,
-                    child: const Text('Iniciar partida'),
-                  ),
-            const SizedBox(height: Espacio.sm),
-            Text(
-              puedeIniciar
-                  ? 'Se jugarán 10 preguntas. El primero que acierte se lleva el punto.'
-                  : 'Falta al menos otra persona para iniciar.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: Aero.secundaria),
-            ),
-          ] else
-            Text(
-              'Espera a que quien creó la sala inicie la partida.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
-            ),
-        ],
-      ],
+      ),
     );
   }
+}
+
+class _AvisoLobby extends StatelessWidget {
+  const _AvisoLobby({required this.texto});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xE6FFFFFF),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(
+          children: [
+            const Icon(Icons.info_rounded, color: Color(0xFF3D8BFF), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                texto,
+                style: const TextStyle(
+                  color: Color(0xFF3D4A66),
+                  fontSize: 13,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            const _Huellas(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Huellas extends StatelessWidget {
+  const _Huellas();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 36,
+      height: 32,
+      child: CustomPaint(painter: _PintorHuellas()),
+    );
+  }
+}
+
+class _PintorHuellas extends CustomPainter {
+  const _PintorHuellas();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pintura = Paint()..color = const Color(0x55F0B48A);
+    canvas.drawOval(Rect.fromCenter(center: Offset(size.width * 0.55, size.height * 0.62), width: 16, height: 12), pintura);
+    canvas.drawCircle(Offset(size.width * 0.28, size.height * 0.38), 3.2, pintura);
+    canvas.drawCircle(Offset(size.width * 0.48, size.height * 0.22), 3.4, pintura);
+    canvas.drawCircle(Offset(size.width * 0.70, size.height * 0.28), 3.2, pintura);
+    canvas.drawCircle(Offset(size.width * 0.84, size.height * 0.48), 2.8, pintura);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _RayosLobby extends StatelessWidget {
+  const _RayosLobby();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 16,
+      height: 24,
+      child: CustomPaint(painter: _PintorRayosLobby()),
+    );
+  }
+}
+
+class _PintorRayosLobby extends CustomPainter {
+  const _PintorRayosLobby();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final trazo = Paint()
+      ..color = const Color(0xFFFF8A3D)
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(0, size.height * 0.7), Offset(size.width * 0.7, size.height * 0.15), trazo);
+    canvas.drawLine(Offset(size.width * 0.25, size.height), Offset(size.width, size.height * 0.45), trazo);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _GatosSala extends StatelessWidget {
+  const _GatosSala();
+
+  @override
+  Widget build(BuildContext context) {
+    return const CustomPaint(painter: _PintorGatosSala());
+  }
+}
+
+class _PintorGatosSala extends CustomPainter {
+  const _PintorGatosSala();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawCircle(
+      Offset(size.width * 0.5, size.height * 0.52),
+      size.width * 0.46,
+      Paint()..color = const Color(0xFFD7EEFF),
+    );
+    _gato(canvas, Offset(size.width * 0.38, size.height * 0.58), const Color(0xFFFF9A45), 1);
+    _gato(canvas, Offset(size.width * 0.64, size.height * 0.50), const Color(0xFF7E8BB5), 0.86);
+    canvas.drawCircle(
+      Offset(size.width * 0.78, size.height * 0.78),
+      9,
+      Paint()..color = const Color(0xFF3D8BFF),
+    );
+    final corona = Path()
+      ..moveTo(size.width * 0.70, size.height * 0.80)
+      ..lineTo(size.width * 0.74, size.height * 0.72)
+      ..lineTo(size.width * 0.78, size.height * 0.78)
+      ..lineTo(size.width * 0.82, size.height * 0.72)
+      ..lineTo(size.width * 0.86, size.height * 0.80)
+      ..close();
+    canvas.drawPath(corona, Paint()..color = Colors.white);
+  }
+
+  void _gato(Canvas canvas, Offset centro, Color color, double escala) {
+    final cuerpo = Paint()..color = color;
+    final crema = Paint()..color = const Color(0xFFFFF6EC);
+    canvas.drawOval(
+      Rect.fromCenter(center: centro, width: 34 * escala, height: 28 * escala),
+      cuerpo,
+    );
+    final orejaIzq = Path()
+      ..moveTo(centro.dx - 12 * escala, centro.dy - 8 * escala)
+      ..lineTo(centro.dx - 8 * escala, centro.dy - 20 * escala)
+      ..lineTo(centro.dx - 2 * escala, centro.dy - 10 * escala)
+      ..close();
+    final orejaDer = Path()
+      ..moveTo(centro.dx + 2 * escala, centro.dy - 10 * escala)
+      ..lineTo(centro.dx + 9 * escala, centro.dy - 20 * escala)
+      ..lineTo(centro.dx + 13 * escala, centro.dy - 7 * escala)
+      ..close();
+    canvas.drawPath(orejaIzq, cuerpo);
+    canvas.drawPath(orejaDer, cuerpo);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(centro.dx, centro.dy + 4 * escala),
+        width: 18 * escala,
+        height: 12 * escala,
+      ),
+      crema,
+    );
+    final ojo = Paint()
+      ..color = const Color(0xFF3A2418)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(centro.dx - 5 * escala, centro.dy - 1 * escala), width: 6 * escala, height: 4 * escala),
+      3.4,
+      2.4,
+      false,
+      ojo,
+    );
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(centro.dx + 5 * escala, centro.dy - 1 * escala), width: 6 * escala, height: 4 * escala),
+      3.5,
+      2.4,
+      false,
+      ojo,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

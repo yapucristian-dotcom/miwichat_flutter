@@ -11,12 +11,10 @@ import 'package:miwichat_flutter/core/models/models.dart';
 import 'package:miwichat_flutter/core/realtime/reverb_service.dart';
 import 'package:miwichat_flutter/core/session/session_controller.dart';
 import 'package:miwichat_flutter/core/theme/aero.dart';
-import 'package:miwichat_flutter/core/widgets/aero_fondo.dart';
 import 'package:miwichat_flutter/core/widgets/app_states.dart';
 import 'package:miwichat_flutter/core/widgets/user_avatar.dart';
 import 'package:miwichat_flutter/features/juegos/barra_voz_partida.dart';
 import 'package:miwichat_flutter/features/juegos/dibujo/dibujo_models.dart';
-import 'package:miwichat_flutter/features/juegos/piezas_juego.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
@@ -767,9 +765,25 @@ class _DibujoPartidaPageState extends State<DibujoPartidaPage> {
     return partida != null && partida.esDibujo && partida.soyDibujante;
   }
 
+  void _inicioTrazo(({double x, double y}) punto) {
+    setState(() => _actual = [punto]);
+  }
+
+  void _moverTrazo(({double x, double y}) punto) {
+    setState(() => _actual = [..._actual, punto]);
+  }
+
+  void _finTrazo() {
+    if (_actual.isEmpty) {
+      return;
+    }
+    final puntos = _actual.length == 1 ? [_actual.first, _actual.first] : _actual;
+    _terminarTrazo(puntos);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final silenciado = AudioSettings.instance.muted;
+    final partida = _partida;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -779,54 +793,181 @@ class _DibujoPartidaPageState extends State<DibujoPartidaPage> {
         _salirDeSala();
       },
       child: Scaffold(
-      resizeToAvoidBottomInset: false,
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: Text(_sala?.nombre ?? 'Dibujo rápido'),
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            tooltip: silenciado ? 'Activar sonido' : 'Silenciar',
-            onPressed: AudioSettings.instance.toggle,
-            icon: Icon(silenciado ? Icons.volume_off : Icons.volume_up),
-          ),
-          TextButton(onPressed: _salirDeSala, child: const Text('Salir')),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(child: _cuerpo()),
-          if (_partida != null) _barraChat(),
-        ],
-      ),
+        resizeToAvoidBottomInset: true,
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: partida == null
+              ? Column(
+                  children: [
+                    _CabeceraDibujoPartida(
+                      nombre: _sala?.nombre ?? 'Dibujo rápido',
+                      silenciado: AudioSettings.instance.muted,
+                      onSalir: _salirDeSala,
+                      onSonido: AudioSettings.instance.toggle,
+                    ),
+                    Expanded(
+                      child: _error != null
+                          ? EstadoError(mensaje: _error!, onReintentar: _cargar)
+                          : const EstadoCarga(mensaje: 'Preparando el lienzo...'),
+                    ),
+                  ],
+                )
+              : DibujoPartidaVista(
+                  nombreSala: _sala?.nombre ?? 'Dibujo rápido',
+                  partida: partida,
+                  segundos: _segundos(),
+                  progreso: partida.esDibujo ? _progreso() : 0,
+                  silenciado: AudioSettings.instance.muted,
+                  trazos: _trazos,
+                  trazoActual: _actual,
+                  color: _color,
+                  grosor: _grosor,
+                  colores: _colores,
+                  puedoDibujar: _puedoDibujar,
+                  adivinanza: _adivinanza,
+                  enviandoAdivinar: _enviandoAdivinar,
+                  texto: _texto,
+                  grabando: _grabando,
+                  segundosGrabados: _segundosGrabados,
+                  puedeEscribir: !_enviandoChat && !_enviandoVoz,
+                  lineas: [
+                    for (final linea in _chat)
+                      LineaChatPartida(
+                        nombre: linea.nombreUsuario,
+                        texto: linea.esAudio
+                            ? '🔊 nota de voz (${linea.duracion ?? 1}s)'
+                            : (linea.texto ?? ''),
+                        onTap: linea.esAudio
+                            ? () => _reproducirNota(linea.url ?? '')
+                            : null,
+                      ),
+                  ],
+                  onSalir: _salirDeSala,
+                  onSonido: AudioSettings.instance.toggle,
+                  onInicioTrazo: _inicioTrazo,
+                  onMoverTrazo: _moverTrazo,
+                  onFinTrazo: _finTrazo,
+                  onColor: (color) => setState(() => _color = color),
+                  onGrosor: (grosor) => setState(() => _grosor = grosor),
+                  onBorrar: _borrarLienzo,
+                  onAdivinar: _adivinar,
+                  onEnviarTexto: _enviarTexto,
+                  onMic: _iniciarGrabacion,
+                  onCancelar: _cancelarGrabacion,
+                  onEnviarVoz: _detenerYEnviar,
+                  onLobby: _lobby,
+                ),
+        ),
       ),
     );
   }
+}
 
-  Widget _cuerpo() {
-    if (_error != null && _partida == null) {
-      return EstadoError(mensaje: _error!, onReintentar: _cargar);
-    }
-    final partida = _partida;
-    if (partida == null) {
-      return const EstadoCarga(mensaje: 'Preparando el lienzo...');
-    }
-    if (partida.esFin) {
-      return _ranking(partida);
-    }
+/// Pantalla de Dibujo rápido mientras se juega.
+class DibujoPartidaVista extends StatelessWidget {
+  const DibujoPartidaVista({
+    super.key,
+    required this.nombreSala,
+    required this.partida,
+    required this.segundos,
+    required this.progreso,
+    required this.silenciado,
+    required this.trazos,
+    required this.trazoActual,
+    required this.color,
+    required this.grosor,
+    required this.colores,
+    required this.puedoDibujar,
+    required this.adivinanza,
+    required this.texto,
+    required this.grabando,
+    required this.segundosGrabados,
+    required this.lineas,
+    required this.onSalir,
+    required this.onSonido,
+    required this.onInicioTrazo,
+    required this.onMoverTrazo,
+    required this.onFinTrazo,
+    required this.onColor,
+    required this.onGrosor,
+    required this.onBorrar,
+    required this.onAdivinar,
+    required this.onEnviarTexto,
+    required this.onMic,
+    required this.onCancelar,
+    required this.onEnviarVoz,
+    required this.onLobby,
+    this.enviandoAdivinar = false,
+    this.puedeEscribir = true,
+  });
 
+  final String nombreSala;
+  final PartidaDibujo partida;
+  final int segundos;
+  final double progreso;
+  final bool silenciado;
+  final List<TrazoDibujo> trazos;
+  final List<({double x, double y})> trazoActual;
+  final String color;
+  final int grosor;
+  final List<String> colores;
+  final bool puedoDibujar;
+  final TextEditingController adivinanza;
+  final bool enviandoAdivinar;
+  final TextEditingController texto;
+  final bool grabando;
+  final int segundosGrabados;
+  final bool puedeEscribir;
+  final List<LineaChatPartida> lineas;
+  final VoidCallback onSalir;
+  final VoidCallback onSonido;
+  final ValueChanged<({double x, double y})> onInicioTrazo;
+  final ValueChanged<({double x, double y})> onMoverTrazo;
+  final VoidCallback onFinTrazo;
+  final ValueChanged<String> onColor;
+  final ValueChanged<int> onGrosor;
+  final VoidCallback onBorrar;
+  final VoidCallback onAdivinar;
+  final VoidCallback onEnviarTexto;
+  final VoidCallback onMic;
+  final VoidCallback onCancelar;
+  final VoidCallback onEnviarVoz;
+  final VoidCallback onLobby;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _CabeceraDibujoPartida(
+          nombre: nombreSala,
+          silenciado: silenciado,
+          onSalir: onSalir,
+          onSonido: onSonido,
+        ),
+        Expanded(child: partida.esFin ? _ranking() : _juego()),
+        if (!partida.esFin)
+          _BarraDibujo(
+            controller: texto,
+            grabando: grabando,
+            segundos: segundosGrabados,
+            puedeEscribir: puedeEscribir,
+            lineas: lineas,
+            onEnviarTexto: onEnviarTexto,
+            onMic: onMic,
+            onCancelar: onCancelar,
+            onEnviarVoz: onEnviarVoz,
+          ),
+      ],
+    );
+  }
+
+  Widget _juego() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Espacio.base,
-        Espacio.sm,
-        Espacio.base,
-        Espacio.md,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Cristal(
-            padding: const EdgeInsets.all(Espacio.md),
+          _TarjetaDibujoPartida(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -834,100 +975,97 @@ class _DibujoPartidaPageState extends State<DibujoPartidaPage> {
                   children: [
                     Text(
                       'Ronda ${partida.ronda}/${partida.total}',
-                      style: Theme.of(context).textTheme.titleSmall,
+                      style: const TextStyle(
+                        color: Color(0xFF2C3A6B),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                      ),
                     ),
                     const Spacer(),
-                    Text(
-                      '${_segundos()}s',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleSmall?.copyWith(color: Aero.acento),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF58B56),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        '${segundos}s',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: Espacio.sm),
-                LinearProgressIndicator(
-                  value: partida.esDibujo ? _progreso() : 0,
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(8),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: progreso,
+                    minHeight: 10,
+                    backgroundColor: const Color(0xFFFFE0CC),
+                    color: const Color(0xFFF58B56),
+                  ),
                 ),
-                const SizedBox(height: Espacio.sm),
+                const SizedBox(height: 10),
                 Text(
                   partida.soyDibujante
                       ? 'Dibuja: ${partida.palabra ?? '…'}'
                       : 'Pista: ${partida.pista}  ·  Dibuja ${partida.dibujanteNombre ?? 'alguien'}',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: Espacio.sm),
-          Expanded(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: _lienzo(),
-              ),
-            ),
-          ),
-          if (_puedoDibujar) ...[
-            const SizedBox(height: Espacio.sm),
-            _paleta(),
-          ],
-          if (partida.esDibujo && !partida.soyDibujante) ...[
-            const SizedBox(height: Espacio.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _adivinanza,
-                    maxLength: 40,
-                    maxLines: 1,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _adivinar(),
-                    decoration: const InputDecoration(
-                      hintText: 'Adivina la palabra',
-                      counterText: '',
-                      isDense: true,
-                    ),
+                  style: const TextStyle(
+                    color: Color(0xFF2C3A6B),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Adivinar',
-                  onPressed: _enviandoAdivinar ? null : _adivinar,
-                  icon: const Icon(Icons.check),
-                ),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(child: _lienzo()),
+          if (puedoDibujar) ...[
+            const SizedBox(height: 10),
+            _PaletaDibujo(
+              colores: colores,
+              color: color,
+              grosor: grosor,
+              onColor: onColor,
+              onGrosor: onGrosor,
+              onBorrar: onBorrar,
+            ),
+          ],
+          if (partida.esDibujo && !partida.soyDibujante) ...[
+            const SizedBox(height: 12),
+            _FilaAdivinar(
+              controller: adivinanza,
+              enviando: enviandoAdivinar,
+              onAdivinar: onAdivinar,
             ),
           ],
           if (partida.esResultado) ...[
-            const SizedBox(height: Espacio.sm),
+            const SizedBox(height: 10),
             Text(
               _textoResultado(partida),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelLarge,
+              style: const TextStyle(
+                color: Color(0xFF2C3A6B),
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ],
           if (partida.puntos.isNotEmpty) ...[
-            const SizedBox(height: Espacio.md),
+            const SizedBox(height: 10),
             SizedBox(
-              height: 40,
+              height: 58,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
                   for (final fila in partida.puntos)
                     Padding(
-                      padding: const EdgeInsets.only(right: Espacio.sm),
-                      child: Chip(
-                        avatar: UserAvatar(
-                          url: fila.fotoPerfilUrl,
-                          nombre: fila.nombreUsuario,
-                          radio: 10,
-                        ),
-                        label: Text(
-                          '${fila.nombreUsuario}  ${fila.puntos}${fila.dibuja ? ' · dibuja' : ''}',
-                        ),
-                      ),
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _PastillaPuntosDibujo(fila: fila),
                     ),
                 ],
               ),
@@ -939,191 +1077,941 @@ class _DibujoPartidaPageState extends State<DibujoPartidaPage> {
   }
 
   Widget _lienzo() {
-    return Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: Aero.bordes,
-        border: Border.all(color: Aero.naranja.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onPanStart: _puedoDibujar
-                ? (details) {
-                    final p = _norm(details.localPosition, constraints.biggest);
-                    setState(() => _actual = [p]);
-                  }
-                : null,
-            onPanUpdate: _puedoDibujar
-                ? (details) {
-                    final p = _norm(details.localPosition, constraints.biggest);
-                    setState(() => _actual = [..._actual, p]);
-                  }
-                : null,
-            onPanEnd: _puedoDibujar
-                ? (_) {
-                    if (_actual.isEmpty) {
-                      return;
-                    }
-                    final puntos = _actual.length == 1 ? [_actual.first, _actual.first] : _actual;
-                    _terminarTrazo(puntos);
-                  }
-                : null,
-            child: CustomPaint(
-              painter: _LienzoPainter(
-                trazos: [
-                  ..._trazos,
-                  if (_actual.isNotEmpty)
-                    TrazoDibujo(id: -1, color: _color, grosor: _grosor, puntos: _actual),
-                ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: puedoDibujar
+                  ? (details) => onInicioTrazo(_norm(details.localPosition, constraints.biggest))
+                  : null,
+              onPanUpdate: puedoDibujar
+                  ? (details) => onMoverTrazo(_norm(details.localPosition, constraints.biggest))
+                  : null,
+              onPanEnd: puedoDibujar ? (_) => onFinTrazo() : null,
+              child: CustomPaint(
+                painter: _LienzoPainter(
+                  trazos: [
+                    ...trazos,
+                    if (trazoActual.isNotEmpty)
+                      TrazoDibujo(id: -1, color: color, grosor: grosor, puntos: trazoActual),
+                  ],
+                ),
+                child: const SizedBox.expand(),
               ),
-              child: const SizedBox.expand(),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
-  ({double x, double y}) _norm(Offset local, Size size) {
-    final x = size.width == 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
-    final y = size.height == 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
-    return (x: x, y: y);
-  }
-
-  Widget _paleta() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final color in _colores)
-            Semantics(
-              button: true,
-              selected: _color == color,
-              label: 'Color $color',
-              child: GestureDetector(
-                onTap: () => setState(() => _color = color),
-                child: Container(
-                  width: 28,
-                  height: 28,
-                  margin: const EdgeInsets.only(right: 8),
-                  decoration: BoxDecoration(
-                    color: _colorDe(color),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: _color == color ? Aero.tinta : Aero.blanco,
-                      width: _color == color ? 3 : 1,
+  Widget _ranking() {
+    final orden = [
+      for (var i = 0; i < partida.puntos.length; i++) (i, partida.puntos[i]),
+    ]..sort((a, b) {
+        final porPuntos = b.$2.puntos.compareTo(a.$2.puntos);
+        if (porPuntos != 0) {
+          return porPuntos;
+        }
+        return a.$1.compareTo(b.$1);
+      });
+    return Stack(
+      children: [
+        const Positioned.fill(child: _FondoResultadoDibujo()),
+        ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          children: [
+            const SizedBox(
+              height: 118,
+              child: CustomPaint(painter: _PintorCopaDibujo()),
+            ),
+            const Text(
+              'Resultado final',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Color(0xFF2C3A6B),
+                fontWeight: FontWeight.w800,
+                fontSize: 28,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xE6FFFFFF),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text(
+                    partida.ganadores.length > 1
+                        ? 'Empate en el primer puesto.'
+                        : 'Ganó quien más puntos reunió.',
+                    style: const TextStyle(
+                      color: Color(0xFF5B6A99),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
                     ),
                   ),
                 ),
               ),
             ),
-          IconButton(
-            tooltip: 'Grosor fino',
-            onPressed: () => setState(() => _grosor = 2),
-            icon: Icon(
-              Icons.circle,
-              size: 10,
-              color: _grosor == 2 ? Aero.acento : Aero.tinta,
+            const SizedBox(height: 18),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xF2FFF8F4),
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x14000000),
+                    blurRadius: 16,
+                    offset: Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < orden.length; i++) ...[
+                      _FilaRankingDibujo(puesto: i + 1, fila: orden[i].$2),
+                      if (i < orden.length - 1) const SizedBox(height: 10),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              height: 56,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(99),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFFB15A), Color(0xFFF58B56)],
+                  ),
+                ),
+                child: TextButton(
+                  onPressed: onLobby,
+                  child: const Text(
+                    'Volver al lobby',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+String _textoResultado(PartidaDibujo partida) {
+  final palabra = partida.palabra ?? '';
+  if (partida.acertadorId == null) {
+    return palabra.isEmpty ? 'Nadie acertó a tiempo.' : 'Nadie acertó. Era $palabra.';
+  }
+  return '${partida.acertadorNombre ?? 'Alguien'} acertó: $palabra';
+}
+
+({double x, double y}) _norm(Offset local, Size size) {
+  final x = size.width == 0 ? 0.0 : (local.dx / size.width).clamp(0.0, 1.0);
+  final y = size.height == 0 ? 0.0 : (local.dy / size.height).clamp(0.0, 1.0);
+  return (x: x, y: y);
+}
+
+class _CabeceraDibujoPartida extends StatelessWidget {
+  const _CabeceraDibujoPartida({
+    required this.nombre,
+    required this.silenciado,
+    required this.onSalir,
+    required this.onSonido,
+  });
+
+  final String nombre;
+  final bool silenciado;
+  final VoidCallback onSalir;
+  final VoidCallback onSonido;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Row(
+        children: [
+          Tooltip(
+            message: silenciado ? 'Activar sonido' : 'Silenciar',
+            child: Material(
+              color: Colors.white,
+              shape: const CircleBorder(),
+              elevation: 1,
+              shadowColor: Aero.sombra,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onSonido,
+                child: SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Icon(
+                    silenciado ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    color: const Color(0xFF2C3A6B),
+                  ),
+                ),
+              ),
             ),
           ),
-          IconButton(
-            tooltip: 'Grosor medio',
-            onPressed: () => setState(() => _grosor = 4),
-            icon: Icon(
-              Icons.circle,
-              size: 14,
-              color: _grosor == 4 ? Aero.acento : Aero.tinta,
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              nombre,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFF2C3A6B),
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
-          IconButton(
-            tooltip: 'Grosor grueso',
-            onPressed: () => setState(() => _grosor = 8),
-            icon: Icon(
-              Icons.circle,
-              size: 18,
-              color: _grosor == 8 ? Aero.acento : Aero.tinta,
+          const SizedBox(width: 10),
+          Material(
+            color: const Color(0xFFFFE0C8),
+            borderRadius: BorderRadius.circular(99),
+            child: InkWell(
+              onTap: onSalir,
+              borderRadius: BorderRadius.circular(99),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  'Salir',
+                  style: TextStyle(
+                    color: Aero.naranjaRico,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Borrar lienzo',
-            onPressed: _borrarLienzo,
-            icon: const Icon(Icons.delete_outline),
           ),
         ],
       ),
     );
   }
+}
 
-  String _textoResultado(PartidaDibujo partida) {
-    final palabra = partida.palabra ?? '';
-    if (partida.acertadorId == null) {
-      return palabra.isEmpty ? 'Nadie acertó a tiempo.' : 'Nadie acertó. Era $palabra.';
-    }
-    return '${partida.acertadorNombre ?? 'Alguien'} acertó: $palabra';
-  }
+class _TarjetaDibujoPartida extends StatelessWidget {
+  const _TarjetaDibujoPartida({required this.child});
 
-  Widget _ranking(PartidaDibujo partida) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        Espacio.base,
-        Espacio.sm,
-        Espacio.base,
-        Espacio.md,
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xF2FFF8F4),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _FilaAdivinar extends StatelessWidget {
+  const _FilaAdivinar({
+    required this.controller,
+    required this.enviando,
+    required this.onAdivinar,
+  });
+
+  final TextEditingController controller;
+  final bool enviando;
+  final VoidCallback onAdivinar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
       children: [
-        Text('Resultado final', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: Espacio.sm),
-        Text(
-          partida.ganadores.length > 1
-              ? 'Empate en el primer puesto.'
-              : 'Ganó quien más puntos reunió.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: Aero.secundaria),
-        ),
-        const SizedBox(height: Espacio.base),
-        for (var i = 0; i < partida.puntos.length; i++) ...[
-          FilaRankingJuego(
-            puesto: i + 1,
-            nombre: partida.puntos[i].nombreUsuario,
-            fotoUrl: partida.puntos[i].fotoPerfilUrl,
-            puntos: partida.puntos[i].puntos,
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(99),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x14000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: TextField(
+              controller: controller,
+              enabled: !enviando,
+              maxLength: 40,
+              maxLines: 1,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => onAdivinar(),
+              style: const TextStyle(
+                color: Color(0xFF2C3A6B),
+                fontWeight: FontWeight.w700,
+              ),
+              decoration: const InputDecoration(
+                hintText: 'Adivina la palabra',
+                hintStyle: TextStyle(
+                  color: Color(0xFF8A93B0),
+                  fontWeight: FontWeight.w600,
+                ),
+                counterText: '',
+                border: InputBorder.none,
+                filled: false,
+                contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              ),
+            ),
           ),
-          const SizedBox(height: Espacio.sm),
+        ),
+        const SizedBox(width: 10),
+        Tooltip(
+          message: 'Adivinar',
+          child: Material(
+            color: const Color(0xFFF58B56),
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: enviando ? null : onAdivinar,
+              child: const SizedBox(
+                width: 48,
+                height: 48,
+                child: Icon(Icons.check_rounded, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PastillaPuntosDibujo extends StatelessWidget {
+  const _PastillaPuntosDibujo({required this.fila});
+
+  final PuntoDibujo fila;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(
+          color: fila.dibuja ? const Color(0xFF9CC7FF) : const Color(0x00FFFFFF),
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x12000000),
+            blurRadius: 8,
+            offset: Offset(0, 3),
+          ),
         ],
-        const SizedBox(height: Espacio.md),
-        FilledButton(
-          onPressed: _lobby,
-          child: const Text('Volver al lobby'),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+        child: Row(
+          children: [
+            UserAvatar(
+              url: fila.fotoPerfilUrl,
+              nombre: fila.nombreUsuario,
+              radio: 18,
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  fila.nombreUsuario,
+                  style: const TextStyle(
+                    color: Color(0xFF2C3A6B),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
+                ),
+                Row(
+                  children: [
+                    Text(
+                      '${fila.puntos}',
+                      style: const TextStyle(
+                        color: Color(0xFF2C3A6B),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (fila.dibuja) ...[
+                      const SizedBox(width: 8),
+                      const Text(
+                        'dibuja',
+                        style: TextStyle(
+                          color: Color(0xFFF58B56),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PaletaDibujo extends StatelessWidget {
+  const _PaletaDibujo({
+    required this.colores,
+    required this.color,
+    required this.grosor,
+    required this.onColor,
+    required this.onGrosor,
+    required this.onBorrar,
+  });
+
+  final List<String> colores;
+  final String color;
+  final int grosor;
+  final ValueChanged<String> onColor;
+  final ValueChanged<int> onGrosor;
+  final VoidCallback onBorrar;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xF2FFF8F4),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(
+          children: [
+            for (final item in colores)
+              Semantics(
+                button: true,
+                selected: color == item,
+                label: 'Color $item',
+                child: GestureDetector(
+                  onTap: () => onColor(item),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    margin: const EdgeInsets.only(right: 4),
+                    decoration: BoxDecoration(
+                      color: _colorDe(item),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: color == item ? const Color(0xFF2C3A6B) : Colors.white,
+                        width: color == item ? 3 : 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            const Spacer(),
+            _BotonGrosor(
+              tooltip: 'Grosor fino',
+              tamano: 8,
+              elegido: grosor == 2,
+              onTap: () => onGrosor(2),
+            ),
+            _BotonGrosor(
+              tooltip: 'Grosor medio',
+              tamano: 12,
+              elegido: grosor == 4,
+              onTap: () => onGrosor(4),
+            ),
+            _BotonGrosor(
+              tooltip: 'Grosor grueso',
+              tamano: 16,
+              elegido: grosor == 8,
+              onTap: () => onGrosor(8),
+            ),
+            IconButton(
+              tooltip: 'Borrar lienzo',
+              visualDensity: VisualDensity.compact,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(32, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: onBorrar,
+              icon: const Icon(Icons.delete_outline, color: Color(0xFF2C3A6B)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BotonGrosor extends StatelessWidget {
+  const _BotonGrosor({
+    required this.tooltip,
+    required this.tamano,
+    required this.elegido,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final double tamano;
+  final bool elegido;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(32, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+      ),
+      onPressed: onTap,
+      icon: Icon(
+        Icons.circle,
+        size: tamano,
+        color: elegido ? Aero.naranjaRico : const Color(0xFF2C3A6B),
+      ),
+    );
+  }
+}
+
+class _FilaRankingDibujo extends StatelessWidget {
+  const _FilaRankingDibujo({required this.puesto, required this.fila});
+
+  final int puesto;
+  final PuntoDibujo fila;
+
+  @override
+  Widget build(BuildContext context) {
+    final primero = puesto == 1;
+    final borde = primero ? const Color(0xFFF0C36A) : const Color(0xFF9CC7FF);
+    final fondo = primero ? const Color(0xFFFFF8EC) : const Color(0xFFF4F8FF);
+    final puestoColor = primero ? const Color(0xFFF0B429) : const Color(0xFF5BA8FF);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fondo,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borde, width: 1.6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 36,
+              child: Text(
+                '$puesto',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: puestoColor,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 32,
+                  height: 1,
+                  shadows: [
+                    Shadow(
+                      color: puestoColor.withValues(alpha: 0.35),
+                      offset: const Offset(0, 2),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            UserAvatar(
+              url: fila.fotoPerfilUrl,
+              nombre: fila.nombreUsuario,
+              radio: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                fila.nombreUsuario,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF2C3A6B),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF58B56),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                '${fila.puntos} pts',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FondoResultadoDibujo extends StatelessWidget {
+  const _FondoResultadoDibujo();
+
+  @override
+  Widget build(BuildContext context) {
+    return const CustomPaint(painter: _PintorFondoResultadoDibujo());
+  }
+}
+
+class _PintorFondoResultadoDibujo extends CustomPainter {
+  const _PintorFondoResultadoDibujo();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final huella = Paint()..color = const Color(0x55F0B48A);
+    void pata(double x, double y, double escala) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(size.width * x, size.height * y),
+          width: 16 * escala,
+          height: 12 * escala,
+        ),
+        huella,
+      );
+      canvas.drawCircle(Offset(size.width * x - 8 * escala, size.height * y - 8 * escala), 3.2 * escala, huella);
+      canvas.drawCircle(Offset(size.width * x - 2 * escala, size.height * y - 11 * escala), 3.4 * escala, huella);
+      canvas.drawCircle(Offset(size.width * x + 5 * escala, size.height * y - 10 * escala), 3.2 * escala, huella);
+      canvas.drawCircle(Offset(size.width * x + 10 * escala, size.height * y - 6 * escala), 2.8 * escala, huella);
+    }
+
+    pata(0.12, 0.62, 1.1);
+    pata(0.88, 0.58, 1);
+    pata(0.18, 0.78, 0.9);
+    pata(0.82, 0.76, 1.05);
+    pata(0.50, 0.88, 0.85);
+
+    final nube = Paint()..color = const Color(0xCCFFFFFF);
+    canvas.drawCircle(Offset(size.width * 0.08, size.height * 0.98), 48, nube);
+    canvas.drawCircle(Offset(size.width * 0.24, size.height), 38, nube);
+    canvas.drawCircle(Offset(size.width * 0.78, size.height * 0.99), 44, nube);
+    canvas.drawCircle(Offset(size.width * 0.94, size.height), 36, nube);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PintorCopaDibujo extends CustomPainter {
+  const _PintorCopaDibujo();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final cx = w * 0.5;
+    final oro = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFFE7A0), Color(0xFFF5B942), Color(0xFFE08A12)],
+      ).createShader(Rect.fromLTWH(cx - 48, 8, 96, 104));
+    final asa = Paint()
+      ..color = const Color(0xFFF0B429)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round;
+    final brillo = Paint()
+      ..color = const Color(0x88FFE08A)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(cx, 6), Offset(cx, 18), brillo);
+    canvas.drawLine(Offset(cx - 28, 12), Offset(cx - 18, 22), brillo);
+    canvas.drawLine(Offset(cx + 28, 12), Offset(cx + 18, 22), brillo);
+
+    final copa = Path()
+      ..moveTo(cx - 28, 28)
+      ..lineTo(cx + 28, 28)
+      ..quadraticBezierTo(cx + 34, 58, cx + 16, 70)
+      ..lineTo(cx - 16, 70)
+      ..quadraticBezierTo(cx - 34, 58, cx - 28, 28)
+      ..close();
+    canvas.drawPath(copa, oro);
+    canvas.drawArc(Rect.fromLTWH(cx - 52, 30, 28, 32), -1.2, 2.4, false, asa);
+    canvas.drawArc(Rect.fromLTWH(cx + 24, 30, 28, 32), 1.9, 2.4, false, asa);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(cx - 6, 68, 12, 16), const Radius.circular(3)),
+      oro,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(cx - 24, 84, 48, 12), const Radius.circular(6)),
+      oro,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _BarraDibujo extends StatelessWidget {
+  const _BarraDibujo({
+    required this.controller,
+    required this.grabando,
+    required this.segundos,
+    required this.lineas,
+    required this.onEnviarTexto,
+    required this.onMic,
+    required this.onCancelar,
+    required this.onEnviarVoz,
+    required this.puedeEscribir,
+  });
+
+  final TextEditingController controller;
+  final bool grabando;
+  final int segundos;
+  final bool puedeEscribir;
+  final List<LineaChatPartida> lineas;
+  final VoidCallback onEnviarTexto;
+  final VoidCallback onMic;
+  final VoidCallback onCancelar;
+  final VoidCallback onEnviarVoz;
+
+  @override
+  Widget build(BuildContext context) {
+    final visibles = lineas.length > 3 ? lineas.sublist(lineas.length - 3) : lineas;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (visibles.isNotEmpty) ...[
+            _HistorialDibujo(lineas: visibles),
+            const SizedBox(height: 8),
+          ],
+          SizedBox(
+            height: 48,
+            child: grabando ? _grabacion() : _texto(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _texto() {
+    return Row(
+      children: [
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF4F7FB),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: const Color(0xFFD5E4F5)),
+            ),
+            child: TextField(
+              controller: controller,
+              enabled: puedeEscribir,
+              maxLength: GameConfig.maxSpeechChars,
+              maxLines: 1,
+              textInputAction: TextInputAction.send,
+              onSubmitted: puedeEscribir ? (_) => onEnviarTexto() : null,
+              style: const TextStyle(
+                color: Color(0xFF2C3A6B),
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: const InputDecoration(
+                hintText: 'Chat de partida...',
+                hintStyle: TextStyle(color: Color(0xFF8A93B0)),
+                counterText: '',
+                border: InputBorder.none,
+                filled: false,
+                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        _BotonChatDibujo(
+          color: const Color(0xFF3D8BFF),
+          onTap: puedeEscribir ? onMic : null,
+          child: const Icon(Icons.mic_rounded, color: Colors.white),
+        ),
+        const SizedBox(width: 8),
+        _BotonChatDibujo(
+          color: const Color(0xFFFFC44D),
+          ancho: 92,
+          radio: 16,
+          onTap: puedeEscribir ? onEnviarTexto : null,
+          child: const Text(
+            'ENVIAR',
+            style: TextStyle(
+              color: Color(0xFF3A2A12),
+              fontWeight: FontWeight.w900,
+              fontSize: 13,
+            ),
+          ),
         ),
       ],
     );
   }
 
-  Widget _barraChat() {
-    return BarraVozPartida(
-      controller: _texto,
-      grabando: _grabando,
-      segundos: _segundosGrabados,
-      hint: 'Chat de partida…',
-      puedeEscribir: !_enviandoChat && !_enviandoVoz,
-      lineas: [
-        for (final linea in _chat)
-          LineaChatPartida(
-            nombre: linea.nombreUsuario,
-            texto: linea.esAudio
-                ? '🔊 nota de voz (${linea.duracion ?? 1}s)'
-                : (linea.texto ?? ''),
-            onTap: linea.esAudio ? () => _reproducirNota(linea.url ?? '') : null,
+  Widget _grabacion() {
+    final tope = GameConfig.maxSpeechAudioSeconds;
+    return Row(
+      children: [
+        _BotonChatDibujo(
+          color: const Color(0xFFE25B4A),
+          onTap: onCancelar,
+          child: const Icon(Icons.close_rounded, color: Colors.white),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF4F7FB),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: const Color(0xFFD5E4F5)),
+            ),
+            child: Center(
+              child: Text(
+                'Grabando $segundos / $tope s',
+                style: const TextStyle(
+                  color: Color(0xFF2C3A6B),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
           ),
+        ),
+        const SizedBox(width: 8),
+        _BotonChatDibujo(
+          color: const Color(0xFFFFC44D),
+          ancho: 92,
+          radio: 16,
+          onTap: onEnviarVoz,
+          child: const Text(
+            'ENVIAR',
+            style: TextStyle(
+              color: Color(0xFF3A2A12),
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
       ],
-      onEnviarTexto: _enviarTexto,
-      onMic: _iniciarGrabacion,
-      onCancelar: _cancelarGrabacion,
-      onEnviarVoz: _detenerYEnviar,
+    );
+  }
+}
+
+class _BotonChatDibujo extends StatelessWidget {
+  const _BotonChatDibujo({
+    required this.color,
+    required this.onTap,
+    required this.child,
+    this.ancho = 48,
+    this.radio = 99,
+  });
+
+  final Color color;
+  final VoidCallback? onTap;
+  final Widget child;
+  final double ancho;
+  final double radio;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: ancho,
+      height: 48,
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(radio),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(radio),
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
+}
+
+class _HistorialDibujo extends StatelessWidget {
+  const _HistorialDibujo({required this.lineas});
+
+  final List<LineaChatPartida> lineas;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xE6FFFFFF),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final linea in lineas)
+              GestureDetector(
+                onTap: linea.onTap,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    '${linea.nombre}: ${linea.texto}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF2C3A6B),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

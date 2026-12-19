@@ -9,6 +9,9 @@ import 'package:miwichat_flutter/features/chat/chats_page.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_lobby_page.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_salas_page.dart';
 import 'package:miwichat_flutter/features/juegos/mini_juegos_page.dart';
+import 'package:miwichat_flutter/features/juegos/rabbit/rabbit_lobby_page.dart';
+import 'package:miwichat_flutter/features/juegos/rabbit/rabbit_local_page.dart';
+import 'package:miwichat_flutter/features/juegos/rabbit/rabbit_salas_page.dart';
 import 'package:miwichat_flutter/features/juegos/dibujo/dibujo_lobby_page.dart';
 import 'package:miwichat_flutter/features/juegos/dibujo/dibujo_salas_page.dart';
 import 'package:miwichat_flutter/features/juegos/relampago/relampago_lobby_page.dart';
@@ -196,6 +199,23 @@ GoRouter crearRouter(SessionController sesion) {
             builder: (context, state) {
               final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
               return VerdadLobbyPage(salaId: id);
+            },
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/juegos/rabbit',
+        builder: (context, state) => const RabbitSalasPage(),
+        routes: [
+          GoRoute(
+            path: 'local',
+            builder: (context, state) => const RabbitLocalPage(),
+          ),
+          GoRoute(
+            path: ':id',
+            builder: (context, state) {
+              final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+              return RabbitLobbyPage(salaId: id);
             },
           ),
         ],

@@ -5,6 +5,7 @@ import 'package:miwichat_flutter/core/models/models.dart';
 import 'package:miwichat_flutter/features/juegos/crazycat/crazycat_models.dart';
 import 'package:miwichat_flutter/features/juegos/dibujo/dibujo_models.dart';
 import 'package:miwichat_flutter/features/juegos/relampago/relampago_models.dart';
+import 'package:miwichat_flutter/features/juegos/rabbit/rabbit_models.dart';
 import 'package:miwichat_flutter/features/juegos/verdad/verdad_models.dart';
 
 class ApiClient {
@@ -818,6 +819,99 @@ class ApiClient {
       'rondas': ?rondas,
     });
     return _salaDibujoDe(asMap(data['sala']));
+  }
+
+  SalaRabbit _salaRabbitDe(Map<String, dynamic> json) {
+    return SalaRabbit.fromJson(json, yoId: usuarioIdProvider?.call());
+  }
+
+  Future<List<SalaRabbit>> salasRabbit() async {
+    final data = await _get('/juegos/rabbit/salas');
+    return asList(data['data'])
+        .whereType<Map>()
+        .map((item) => _salaRabbitDe(asMap(item)))
+        .toList();
+  }
+
+  Future<SalaRabbit> crearSalaRabbit(String nombre) async {
+    final data = await _post('/juegos/rabbit/salas', {'nombre': nombre});
+    return _salaRabbitDe(asMap(data['sala']));
+  }
+
+  Future<SalaRabbit> salaRabbit(int id) async {
+    final data = await _get('/juegos/rabbit/salas/$id');
+    return _salaRabbitDe(asMap(data['sala']));
+  }
+
+  Future<SalaRabbit> unirseSalaRabbit(int id) async {
+    final data = await _post('/juegos/rabbit/salas/$id/unirse', {});
+    return _salaRabbitDe(asMap(data['sala']));
+  }
+
+  Future<SalaRabbit> configurarSalaRabbit(int id, {required String modo}) async {
+    final data = await _post('/juegos/rabbit/salas/$id/configurar', {'modo': modo});
+    return _salaRabbitDe(asMap(data['sala']));
+  }
+
+  Future<void> salirSalaRabbit(int id) async {
+    try {
+      await _dio.delete('/juegos/rabbit/salas/$id/salir');
+    } on DioException catch (error) {
+      throw _mapear(error);
+    }
+  }
+
+  Future<SalaRabbit> terminarPartidaRabbit(int id) async {
+    final data = await _post('/juegos/rabbit/salas/$id/lobby', {});
+    return _salaRabbitDe(asMap(data['sala']));
+  }
+
+  Future<SalaRabbit> iniciarSalaRabbit(int id) async {
+    final data = await _post('/juegos/rabbit/salas/$id/iniciar', {});
+    return _salaRabbitDe(asMap(data['sala']));
+  }
+
+  Future<void> accionRabbit(int id, Map<String, dynamic> cuerpo) async {
+    await _post(
+      '/juegos/rabbit/salas/$id/accion',
+      cuerpo,
+      tiempoLimite: _tiempoPartida,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> estadoRabbit(
+    int id,
+    Map<String, dynamic> estado, {
+    int despuesId = 0,
+  }) async {
+    final data = await _post(
+      '/juegos/rabbit/salas/$id/estado?despues_id=$despuesId',
+      {'estado': estado},
+      tiempoLimite: _tiempoPartida,
+    );
+    return asList(data['data']).whereType<Map>().map(asMap).toList();
+  }
+
+  Future<
+      ({
+        bool terminada,
+        bool enJuego,
+        Map<String, dynamic>? estado,
+      })> sincronizarRabbit(
+    int id, {
+    int despuesId = 0,
+  }) async {
+    final data = await _get(
+      '/juegos/rabbit/salas/$id/sincronizar',
+      query: {'despues_id': despuesId},
+      tiempoLimite: _tiempoPartida,
+    );
+    final crudo = data['estado'];
+    return (
+      terminada: data['terminada'] == true,
+      enJuego: data['en_juego'] == true,
+      estado: crudo is Map ? asMap(crudo) : null,
+    );
   }
 
   /// [despuesTrazoId] pide solo los trazos posteriores a ese id: el sondeo

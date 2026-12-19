@@ -9,8 +9,6 @@ void main() {
     addTearDown(tester.view.reset);
 
     var cierres = 0;
-    var jugar = 0;
-    var salir = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -31,8 +29,6 @@ void main() {
                       progreso: 0.63,
                       faltaXp: 37,
                       alCerrar: () => cierres++,
-                      alVolverAJugar: () => jugar++,
-                      alSalir: () => salir++,
                       filas: const [
                         FilaResultado(
                           nombre: 'cristian147',
@@ -76,16 +72,12 @@ void main() {
     expect(find.text('Siguiente nivel en: 37 xp'), findsOneWidget);
     expect(find.text('El servidor guarda estos números al cerrar la partida.'), findsOneWidget);
 
-    await tester.tap(find.text('Volver a jugar'));
-    await tester.pump();
-    expect(jugar, 1);
-    expect(salir, 0);
-    expect(cierres, 0);
+    expect(find.text('Volver a jugar'), findsNothing);
+    expect(find.text('Salir a la sala'), findsNothing);
+    expect(find.text('Regresar a la sala'), findsOneWidget);
 
-    await tester.tap(find.text('Salir a la sala'));
+    await tester.tap(find.text('Regresar a la sala'));
     await tester.pump();
-    expect(jugar, 1);
-    expect(salir, 1);
-    expect(cierres, 0);
+    expect(cierres, 1);
   });
 }

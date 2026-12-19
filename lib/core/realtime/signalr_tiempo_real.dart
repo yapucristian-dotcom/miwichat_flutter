@@ -86,7 +86,15 @@ class SignalRTiempoReal {
     if (hub == null) return;
     try {
       await hub.stop().timeout(const Duration(milliseconds: 800));
-    } catch (_) {}
+    } catch (_) {
+      // El plazo no puede dejar el hub reconectando: seguiría vivo al
+      // salir de la sala y el resto de la app iría a tirones.
+      unawaited(() async {
+        try {
+          await hub.stop();
+        } catch (_) {}
+      }());
+    }
   }
 
   Future<void> _abrir(
@@ -104,8 +112,19 @@ class SignalRTiempoReal {
         )
         .withAutomaticReconnect(retryDelays: _esperas)
         .build();
-    hub.onreconnecting(({Exception? error}) => suscrito = false);
+    hub.onreconnecting(({Exception? error}) {
+      if (_hub != hub) {
+        return;
+      }
+      suscrito = false;
+    });
     hub.onreconnected(({String? connectionId}) async {
+      if (_hub != hub) {
+        try {
+          await hub.stop();
+        } catch (_) {}
+        return;
+      }
       try {
         await _reentrar?.call();
         suscrito = true;
@@ -113,10 +132,20 @@ class SignalRTiempoReal {
         suscrito = false;
       }
     });
-    hub.onclose(({Exception? error}) => suscrito = false);
+    hub.onclose(({Exception? error}) {
+      if (_hub == hub) {
+        suscrito = false;
+      }
+    });
     await preparar(hub);
     _hub = hub;
     await hub.start();
+    if (_hub != hub) {
+      try {
+        await hub.stop();
+      } catch (_) {}
+      return;
+    }
     await _reentrar?.call();
     suscrito = hub.state == HubConnectionState.Connected;
   }

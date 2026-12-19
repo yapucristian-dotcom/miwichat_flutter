@@ -36,6 +36,13 @@ class MiniJuegosPage extends StatelessWidget {
       jugadores: 'De 2 a 8 jugadores',
       ruta: '/juegos/verdad',
     ),
+    (
+      icono: Icons.cruelty_free_rounded,
+      nombre: 'Rabbit Panic',
+      detalle: 'Traza y revela el picnic. Los gatitos patrullan el tablero.',
+      jugadores: 'De 1 a 4 jugadores',
+      ruta: '/juegos/rabbit',
+    ),
   ];
 
   @override
@@ -72,7 +79,7 @@ class MiniJuegosPage extends StatelessWidget {
                 ),
                 const SizedBox(height: Espacio.sm),
                 Text(
-                  'Crea una sala, invita amigos y juega CRAZYCAT, Preguntas relámpago, Dibujo rápido o Verdad o reto.',
+                  'Crea una sala, invita amigos y juega CRAZYCAT, Preguntas relámpago, Dibujo rápido, Verdad o reto o Rabbit Panic.',
                   textAlign: TextAlign.center,
                   style: Theme.of(
                     context,

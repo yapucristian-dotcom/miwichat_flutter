@@ -911,6 +911,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  rabbit_panic:
+    dependency: "direct main"
+    description:
+      path: "../rabbit_panic"
+      relative: true
+    source: path
+    version: "1.0.0+1"
   record:
     dependency: "direct main"
     description:
